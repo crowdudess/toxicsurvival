@@ -46,17 +46,20 @@ func _ready() -> void:
 	_filter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_filter_bar = ProgressBar.new()
 	_filter_bar.show_percentage = false
+	_filter_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_filter_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_filter_bar.custom_minimum_size = Vector2(400, 14)
 	_filter_box.add_child(_filter_bar)
 
 	_needs = _label(root, 16)
-	UI.place(_needs, 0, 1, 0, 1, 16, -70, 700, -12)
+	UI.place(_needs, 0, 1, 0, 1, 16, -96, 760, -12)
 
 	_prompt = _label(root, 17)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UI.place(_prompt, 0.5, 1, 0.5, 1, -450, -110, 450, -80)
 	_busy_bar = ProgressBar.new()
 	_busy_bar.show_percentage = false
+	_busy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_busy_bar)
 	UI.place(_busy_bar, 0.5, 1, 0.5, 1, -150, -74, 150, -60)
 
@@ -134,10 +137,10 @@ func close_all() -> void:
 func _process(_delta: float) -> void:
 	_clock.text = "%s    %s    Power: %s" % [Game.clock_text(), Game.zone.to_upper(), "ON" if Game.power_on else "OFF"]
 	_dosimeter.text = "DOSIMETER\n%.1f mSv/h\nlifetime %.0f mSv" % [Game.dose_rate, Game.dose]
-	_needs.text = "Health %d/%d   Food %d   Water %d   %s\nLoad %.1f / %.0f kg  (%s)" % [
+	_needs.text = "Health %d/%d   Food %d   Water %d   %s\nLoad %.1f / %.0f kg  (%s)\n%s" % [
 		int(Game.health), int(Game.max_health()), int(Game.hunger), int(Game.thirst),
 		"[dirty — needs decon]" if Game.player_dirty else "",
-		Game.carried_weight(), Game.CARRY_CAPACITY, Game.encumbrance()]
+		Game.carried_weight(), Game.CARRY_CAPACITY, Game.encumbrance(), Game.weapon_text()]
 
 	var surface: bool = Game.zone == "surface"
 	_filter_box.visible = surface

@@ -46,6 +46,8 @@ var mask_filter: float              # 0..1 of the filter currently in the mask
 var filter_drain_per_sec: float
 var player_dirty: bool              # body/clothes carry fallout until showered
 var inventory: Array
+var equipped: String                # item id of the weapon in hand ("" = none)
+var pistol_mag: int                 # rounds in the pistol
 
 # Bunker
 var fuel: float
@@ -57,6 +59,7 @@ var water: float
 var food_stock: int
 var bunker_contam: float
 var locker: Array
+var chest: Array
 var quarantine: Array
 
 # World
@@ -83,7 +86,9 @@ func reset() -> void:
 	mask_filter = 1.0
 	filter_drain_per_sec = 0.0
 	player_dirty = false
-	inventory = [make_item("mask_filter"), make_item("ration"), make_item("water_bottle")]
+	inventory = [make_item("crowbar"), make_item("pistol"), make_item("mask_filter"), make_item("ration"), make_item("water_bottle")]
+	equipped = "crowbar"
+	pistol_mag = 8
 	fuel = 14.0
 	gen_condition = 80.0
 	power_on = true
@@ -93,6 +98,7 @@ func reset() -> void:
 	food_stock = 4
 	bunker_contam = 0.0
 	locker = [make_item("fuel_can"), make_item("mask_filter"), make_item("bandage")]
+	chest = [make_item("ammo_box"), make_item("bandage"), make_item("bandage"), make_item("mask_filter"), make_item("cloth")]
 	quarantine = []
 	hazard_zones = []
 	_warned = {}
@@ -109,12 +115,24 @@ func _setup_input() -> void:
 		"interact": [KEY_E],
 		"inventory": [KEY_I, KEY_TAB],
 		"swap_filter": [KEY_F],
+		"reload": [KEY_R],
+		"equip_melee": [KEY_1],
+		"equip_gun": [KEY_2],
+		"use_bandage": [KEY_H],
 		"quick_loot": [KEY_Q],
 		"close_panel": [KEY_ESCAPE],
 		"brightness_up": [KEY_BRACKETRIGHT],
 		"brightness_down": [KEY_BRACKETLEFT],
 		"toggle_filter": [KEY_F2],
 	}
+	if not InputMap.has_action("attack"):
+		InputMap.add_action("attack")
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("attack", mb)
+		var sp := InputEventKey.new()
+		sp.physical_keycode = KEY_SPACE
+		InputMap.action_add_event("attack", sp)
 	for action in keys:
 		if InputMap.has_action(action):
 			continue
@@ -320,6 +338,55 @@ func _warn(key: String, cond: bool, text: String) -> void:
 	if cond and not _warned.get(key, false):
 		say(text)
 	_warned[key] = cond
+
+func is_night() -> bool:
+	var h := int(game_minutes / 60.0) % 24
+	return h >= 20 or h < 6
+
+func damage(amount: float, reason: String) -> void:
+	if dead:
+		return
+	health -= amount
+	_hurt_reason = reason
+	_check_death()
+
+
+# ---------------------------------------------------------------- weapons & first aid
+
+func equip(id: String) -> void:
+	if count_in(inventory, id) == 0:
+		say("You aren't carrying a %s." % String(DB.ITEMS[id]["name"]).to_lower())
+		return
+	equipped = id
+	say("%s in hand." % String(DB.ITEMS[id]["name"]))
+
+func weapon_ready() -> bool:
+	if equipped != "" and count_in(inventory, equipped) == 0:
+		equipped = ""
+	return equipped != ""
+
+func weapon_text() -> String:
+	if not weapon_ready():
+		return "Weapon: none  [1 crowbar · 2 pistol]"
+	if equipped == "pistol":
+		return "Weapon: Pistol %d/8  (+%d mag)  [R reload]" % [pistol_mag, count_in(inventory, "ammo_box")]
+	return "Weapon: %s" % String(DB.ITEMS[equipped]["name"])
+
+func reload_pistol() -> void:
+	if take_from(inventory, "ammo_box").is_empty():
+		say("No magazines left.")
+		return
+	pistol_mag = 8
+	say("Reloaded. 8 rounds.")
+	inventory_changed.emit()
+
+func use_bandage() -> void:
+	if take_from(inventory, "bandage").is_empty():
+		say("No bandages.")
+		return
+	health = minf(health + 20.0, max_health())
+	say("Wound dressed. +20 health.")
+	inventory_changed.emit()
 
 func _check_death() -> void:
 	if health <= 0.0 and not dead:

@@ -10,6 +10,7 @@ var is_moving := false
 var is_sprinting := false
 var mask_open := false            # true while swapping filters: you breathe raw air
 var scripted := false             # true during cutscene-style moves (walking the stairs)
+var attack_cd := 0.0
 
 # Timed action (searching, transferring, swapping filters...). Moving cancels it.
 var busy_left := 0.0
@@ -102,6 +103,7 @@ func _physics_process(delta: float) -> void:
 	if is_moving:
 		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), clampf(12.0 * delta, 0.0, 1.0))
 
+	attack_cd = maxf(attack_cd - delta, 0.0)
 	if busy_left > 0.0:
 		busy_left -= delta
 		if busy_left <= 0.0:

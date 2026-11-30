@@ -85,6 +85,21 @@ Transfer time per item: `0.4 s + 0.08 s/kg` (a 5 kg fuel can ≈ 0.8 s, a 10.5 k
 
 **First failure lands on day 2** (fuel runs out around hour 35 without refuelling). That teaches the loop without any tutorial text.
 
-## 8. Phase 0 kill test
+## 8. Combat (first pass)
+
+| Value | Setting |
+|---|---|
+| Crowbar | 34 dmg (±15%), 1.8 m reach in a 110° arc, 0.75 s, noise radius 6 m |
+| Pistol | 55 dmg, 18 m hitscan (walls and trees block), 0.4 s, **noise radius 40 m**, 8-round magazine, R reload 1.8 s |
+| Ghoul | 70 HP (3 crowbar hits or 2 shots), hits 8–14, 30% chance to damage the mask (−20% filter) |
+| Ghoul speed | wander 0.9 · investigate 2.2 · chase 3.2 day / 3.9 night (you walk 3.0, sprint 5.2) |
+| Ghoul senses | sight 8 m day / 13 m night with line of sight; always notices you within 2.5 m; hears your footsteps (walk 3.5 m, sprint 9 m, +2.5 m when Heavy) |
+| Ghoul radiation | up to +10 mSv/h within 4 m |
+| Remains | 0–2 items, always HOT (0.55–0.9) — must be quarantined or washed |
+| Start | crowbar + pistol (8 rds) carried; chest: 1 magazine, 2 bandages, filter, cloth |
+
+Intent: sprinting away is possible but loud and burns filter; the pistol solves a problem but wakes everything within 40 m.
+
+## 9. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

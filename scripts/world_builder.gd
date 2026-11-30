@@ -303,6 +303,7 @@ func build_bunker(main: Node) -> Dictionary:
 	interactable(o + Vector3(2.4, 0, -3.4), "Bed  [sleep 8 h]", Callable(main, "sleep_in_bed"), Vector3(1.1, 0.5, 2.1), Color(0.45, 0.50, 0.38))
 	interactable(o + Vector3(0, 0, 4.5), "Status board", Callable(main, "open_board"), Vector3(2.2, 1.2, 0.2), Color(0.25, 0.70, 0.40), Callable(), 0.8)
 	container(o + Vector3(2.8, 0, 4.2), "Storage locker", Game.locker, Vector3(1.4, 1.2, 0.8), C_METAL)
+	container(o + Vector3(-3.0, 0, -2.4), "Equipment chest", Game.chest, Vector3(1.3, 0.7, 0.7), Color(0.30, 0.38, 0.26))
 	box(o + Vector3(-0.5, 0, -0.8), Vector3(1.4, 0.8, 0.9), C_WOOD)                            # table
 	box(o + Vector3(-1.6, 0, -0.8), Vector3(0.5, 0.5, 0.5), C_WOOD)                            # stool
 	box(o + Vector3(-3.0, 0, 3.6), Vector3(0.6, 0.9, 0.6), Color(0.32, 0.28, 0.25))            # radio set

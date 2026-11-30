@@ -22,14 +22,18 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | I or Tab | Inventory (the world keeps running) |
 | Q | Grab everything the bunker needs from a container (★ items) |
 | F | Swap mask filter (3 s, mask open) |
+| Left click / Space | Attack toward the mouse cursor |
+| 1 / 2 | Crowbar / pistol |
+| R | Reload pistol (uses a magazine) |
+| H | Use a bandage (+20 health) |
 | Esc | Close panels |
 | [ / ] | Darker / brighter |
 | F2 | Toggle the retro filter (pixelation, posterize) |
 
 **The loop to test**
-1. Read the **status board**, then grab a spare filter and the fuel can from the **storage locker**.
+1. You start with a **crowbar** (in hand) and a **pistol** (8 rounds). Read the **status board**, then grab spare ammo and bandages from the **equipment chest** by the decon door, and the fuel can and spare filter from the **storage locker**.
 2. Walk west through the decon chamber to the entry room and take the **stairs** (E). You come up inside the **blockhouse**; its roof hides while you're inside. Open the **blast door** (E) and go out.
-3. Scavenge the houses, garages, clinic (contaminated) and industrial site (hot) before your filter runs out. Building roofs hide when you walk in.
+3. Avoid or fight the **ghouls**. They wander near their nests, hear footsteps (sprinting is loud, gunshots very loud), see further at night, and are radioactive up close. Their hits can crack your mask. Scavenge the houses, garages, clinic (contaminated) and industrial site (hot) before your filter runs out. Building roofs hide when you walk in.
 4. Come back into the blockhouse and take the stairs down (E). The living-area door is **locked while you're dirty**: use the **decontamination shower** (it costs water). The door unlocks automatically when the cycle ends.
 5. Refuel the **generator**, fill the **water tank** and stock the **pantry**.
 6. The generator runs dry around day 2 if you ignore it. Watch what fails after that.
@@ -44,6 +48,7 @@ scripts/main.gd           builds world/camera/UI, routes input, per-frame exposu
 scripts/world_builder.gd  procedural grey-box bunker + surface
 scripts/player.gd         movement, timed actions
 scripts/interactable.gd   anything usable with E
+scripts/ghoul.gd          ghoul AI: wander / investigate noise / chase / attack
 scripts/geiger.gd         procedural Geiger-counter audio
 scripts/ui/               HUD, inventory panel, decon panel
 ```

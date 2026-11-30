@@ -15,14 +15,21 @@ const ITEMS := {
 	"scrap":         {"name": "Scrap metal",          "weight": 2.0,  "porous": false, "kind": "material"},
 	"cloth":         {"name": "Cloth",                "weight": 0.4,  "porous": true,  "kind": "material"},
 	"book":          {"name": "Paperback book",       "weight": 0.4,  "porous": true,  "kind": "comfort"},
+	# Weapons: damage per hit, range in m, cooldown in s, noise radius in m (wakes ghouls)
+	"crowbar":       {"name": "Crowbar",              "weight": 1.8,  "porous": false, "kind": "melee",
+		"damage": 34.0, "range": 1.8, "cooldown": 0.75, "noise": 6.0},
+	"pistol":        {"name": "Pistol (9 mm)",        "weight": 1.0,  "porous": false, "kind": "gun",
+		"damage": 55.0, "range": 18.0, "cooldown": 0.4, "noise": 40.0},
+	"ammo_box":      {"name": "9 mm magazine (8 rds)", "weight": 0.25, "porous": false, "kind": "ammo"},
 }
 
 ## [item_id, weight] pairs per building type.
 const LOOT_TABLES := {
 	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1]],
-	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1]],
+	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["ammo_box", 1]],
 	"clinic":     [["bandage", 4], ["mask_filter", 3], ["air_cartridge", 1], ["water_bottle", 2]],
-	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1]],
+	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1]],
+	"ghoul":      [["cloth", 3], ["ration", 1], ["mask_filter", 1], ["ammo_box", 1], ["bandage", 1]],
 }
 
 const CONTAINER_NAMES := {

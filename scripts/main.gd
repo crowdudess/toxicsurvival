@@ -7,6 +7,15 @@ const Player = preload("res://scripts/player.gd")
 const Interactable = preload("res://scripts/interactable.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
 const Geiger = preload("res://scripts/geiger.gd")
+const Ghoul = preload("res://scripts/ghoul.gd")
+const DB = preload("res://scripts/item_db.gd")
+
+## Ghoul nests: industrial hot zone, clinic, the open hot spot, outside some houses/garages.
+const GHOUL_SPOTS := [
+	Vector3(-34, 0.1, 28), Vector3(-42, 0.1, 30), Vector3(-36, 0.1, 43),
+	Vector3(30, 0.1, -18), Vector3(41, 0.1, -19), Vector3(14, 0.1, 25),
+	Vector3(24, 0.1, 10), Vector3(-26, 0.1, -12), Vector3(40, 0.1, 29), Vector3(-24, 0.1, 9),
+]
 
 const DOOR_OPEN_ANGLE := 100.0                      # degrees each blast-door leaf swings outward
 const DOOR_SWING_TIME := 1.6
@@ -40,6 +49,10 @@ var _shower_left := 0.0
 var _decon_hold := 0.0                              # keeps the automatic door open after a cycle
 var _locked_warned := false
 var _brightness := 1.15
+var ghouls: Array = []
+var _noise_t := 0.0
+var _hand: MeshInstance3D
+var _hand_kind := "?"
 var _filter_on := true
 
 
@@ -58,6 +71,7 @@ func _ready() -> void:
 	_decon_light = b["decon_light"]
 	_shower = b["shower"]
 	_spawn_player()
+	_spawn_ghouls()
 	_setup_camera()
 	add_child(Geiger.new())
 	hud = Hud.new()
@@ -68,6 +82,7 @@ func _ready() -> void:
 	_apply_post()
 	Game.say("Day 1. The radio is silent. Check the status board, then gear up.")
 	Game.say("WASD move · Shift sprint · E use · I/Tab inventory · Q grab needed · F swap filter")
+	Game.say("Combat: click/Space attack (aims at mouse) · 1 crowbar · 2 pistol · R reload · H bandage")
 	Game.say("Display: [ / ] brightness · F2 toggle the retro filter")
 
 
@@ -167,7 +182,20 @@ func _spawn_player() -> void:
 	var pack := BoxMesh.new()
 	pack.size = Vector3(0.45, 0.5, 0.25)
 	builder.mesh_node(pack, builder.mat(Color(0.32, 0.25, 0.18)), Vector3(0, 1.15, -0.28), player)
+	_hand = MeshInstance3D.new()
+	_hand.position = Vector3(0.32, 1.0, 0.25)
+	player.add_child(_hand)
 	add_child(player)
+
+
+func _spawn_ghouls() -> void:
+	for p in GHOUL_SPOTS:
+		var g := Ghoul.new()
+		g.target = player
+		g.position = p
+		g.died.connect(_on_ghoul_died)
+		add_child(g)
+		ghouls.append(g)
 
 
 func _setup_camera() -> void:
@@ -195,6 +223,8 @@ func _process(delta: float) -> void:
 	_update_lights(delta)
 	_update_decon(delta)
 	_update_roofs()
+	_update_noise(delta)
+	_update_hand()
 	_update_nearest()
 	_ash.global_position = player.global_position + Vector3(0, 8, 0)
 
@@ -204,7 +234,7 @@ func _update_exposure(delta: float) -> void:
 		return
 	if Game.zone == "surface":
 		var c := Game.surface_conditions(player.global_position)
-		Game.surface_tick(delta, c.x, c.y, player.exertion(), player.mask_open)
+		Game.surface_tick(delta, c.x + _ghoul_rad(player.global_position), c.y, player.exertion(), player.mask_open)
 	else:
 		Game.bunker_tick(delta, _bunker_local_x() > WorldBuilder.DECON_DOOR_X)
 
@@ -278,6 +308,156 @@ func _update_roofs() -> void:
 		far_node.visible = not behind
 
 
+# ---------------------------------------------------------------- combat & noise
+
+func _aim_dir() -> Vector3:
+	var mp := get_viewport().get_mouse_position()
+	var plane := Plane(Vector3.UP, player.global_position.y + 1.0)
+	var hit = plane.intersects_ray(camera.project_ray_origin(mp), camera.project_ray_normal(mp))
+	var dir := Vector3.ZERO
+	if hit != null:
+		var p: Vector3 = hit
+		dir = p - player.global_position
+	dir.y = 0.0
+	if dir.length() < 0.1:
+		dir = player.global_transform.basis.z
+		dir.y = 0.0
+	return dir.normalized()
+
+
+func _attack() -> void:
+	if Game.dead or player.scripted or player.busy_left > 0.0 or player.attack_cd > 0.0:
+		return
+	if not Game.weapon_ready():
+		Game.say("Nothing in hand. Press 1 (crowbar) or 2 (pistol).")
+		return
+	var w: Dictionary = DB.ITEMS[Game.equipped]
+	var dir := _aim_dir()
+	player.rotation.y = atan2(dir.x, dir.z)
+	player.attack_cd = float(w["cooldown"])
+	var origin := player.global_position + Vector3(0, 1.2, 0)
+
+	if w["kind"] == "melee":
+		_swing_hand()
+		_noise(player.global_position, float(w["noise"]))
+		for g in ghouls:
+			if g.dead:
+				continue
+			var to: Vector3 = g.global_position - player.global_position
+			to.y = 0.0
+			if to.length() <= float(w["range"]) + 0.3 and dir.angle_to(to.normalized()) < deg_to_rad(55.0):
+				g.hit(float(w["damage"]) * randf_range(0.85, 1.15))
+		return
+
+	if Game.pistol_mag <= 0:
+		Game.say("Click. Empty — press R to reload.")
+		return
+	Game.pistol_mag -= 1
+	_noise(player.global_position, float(w["noise"]))
+	var end := origin + dir * float(w["range"])
+	var q := PhysicsRayQueryParameters3D.create(origin, end)
+	q.exclude = [player.get_rid()]
+	var res := get_world_3d().direct_space_state.intersect_ray(q)
+	if not res.is_empty():
+		end = res["position"]
+		var col = res["collider"]
+		if col != null and col.has_method("hit"):
+			col.hit(float(w["damage"]))
+	_tracer(origin, end)
+
+
+func _tracer(a: Vector3, b: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.03, 0.03, maxf(a.distance_to(b), 0.05))
+	mi.mesh = bm
+	mi.material_override = builder.mat(Color(1.0, 0.9, 0.5), 3.0)
+	add_child(mi)
+	mi.global_position = (a + b) / 2.0
+	if a.distance_to(b) > 0.05:
+		mi.look_at(b, Vector3.UP)
+	var flash := OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.8, 0.4)
+	flash.light_energy = 4.0
+	flash.omni_range = 6.0
+	add_child(flash)
+	flash.global_position = a
+	var tw := create_tween()
+	tw.tween_interval(0.06)
+	tw.tween_callback(mi.queue_free)
+	tw.tween_callback(flash.queue_free)
+
+
+func _swing_hand() -> void:
+	_hand.rotation.x = -1.2
+	var tw := create_tween()
+	tw.tween_property(_hand, "rotation:x", 0.7, 0.12)
+	tw.tween_property(_hand, "rotation:x", 0.0, 0.2)
+
+
+func _update_hand() -> void:
+	var k := Game.equipped if Game.weapon_ready() else ""
+	if k == _hand_kind:
+		return
+	_hand_kind = k
+	_hand.visible = k != ""
+	var bm := BoxMesh.new()
+	if k == "crowbar":
+		bm.size = Vector3(0.05, 0.05, 0.8)
+		_hand.material_override = builder.mat(Color(0.62, 0.16, 0.12))
+	else:
+		bm.size = Vector3(0.06, 0.12, 0.26)
+		_hand.material_override = builder.mat(Color(0.12, 0.12, 0.12))
+	_hand.mesh = bm
+
+
+## Wakes ghouls within `radius` of `pos` (footsteps, swings, gunshots).
+func _noise(pos: Vector3, radius: float) -> void:
+	if Game.zone != "surface":
+		return
+	for g in ghouls:
+		if not g.dead and g.global_position.distance_to(pos) < radius:
+			g.hear(pos)
+
+
+func _update_noise(delta: float) -> void:
+	_noise_t -= delta
+	if _noise_t > 0.0 or Game.zone != "surface" or not player.is_moving or player.scripted:
+		return
+	_noise_t = 0.5
+	var r := 9.0 if player.is_sprinting else 3.5
+	var enc := Game.encumbrance()
+	if enc == "Heavy" or enc == "Overloaded":
+		r += 2.5
+	_noise(player.global_position, r)
+
+
+## Living ghouls are radioactive: up to +10 mSv/h right next to one.
+func _ghoul_rad(pos: Vector3) -> float:
+	var r := 0.0
+	for g in ghouls:
+		if g.dead:
+			continue
+		var d: float = g.global_position.distance_to(pos)
+		if d < 4.0:
+			r += 10.0 * (1.0 - d / 4.0)
+	return r
+
+
+func _on_ghoul_died(g: Node3D) -> void:
+	Game.say("The ghoul goes still. Its remains are hot.")
+	var items: Array = []
+	for id in DB.roll("ghoul", randi_range(0, 2), builder.rng):
+		items.append(Game.make_item(id, randf_range(0.55, 0.9)))
+	var it := Interactable.new()
+	it.is_container = true
+	it.container_name = "Ghoul remains"
+	it.items = items
+	it.radius = 1.6
+	add_child(it)
+	it.global_position = g.global_position + Vector3(0, 0.3, 0)
+
+
 func _apply_post() -> void:
 	_post.set_shader_parameter("brightness", _brightness)
 	_post.set_shader_parameter("strength", 1.0 if _filter_on else 0.0)
@@ -295,8 +475,24 @@ func _update_nearest() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact"):
+	if event.is_action_pressed("attack"):
+		_attack()
+	elif event.is_action_pressed("interact"):
 		_interact()
+	elif event.is_action_pressed("reload"):
+		if not Game.weapon_ready() or Game.equipped != "pistol":
+			Game.say("Draw the pistol first (2).")
+		elif Game.pistol_mag < 8:
+			player.start_action("Reloading", 1.8, Callable(Game, "reload_pistol"))
+	elif event.is_action_pressed("equip_melee"):
+		Game.equip("crowbar")
+	elif event.is_action_pressed("equip_gun"):
+		Game.equip("pistol")
+	elif event.is_action_pressed("use_bandage"):
+		if Game.count_in(Game.inventory, "bandage") == 0:
+			Game.say("No bandages.")
+		else:
+			player.start_action("Dressing the wound", 3.0, Callable(Game, "use_bandage"))
 	elif event.is_action_pressed("inventory"):
 		hud.toggle_inventory()
 	elif event.is_action_pressed("swap_filter"):
