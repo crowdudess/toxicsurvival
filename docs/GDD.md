@@ -1,7 +1,18 @@
-# HALF-LIFE OF A HOME — Game Design Document (v0.1, Vision Draft)
+# HALF-LIFE OF A HOME — Game Design Document (v0.2, Vision Draft)
 
 > Working title only. Alternatives: *Dosimeter*, *Below the Ash*, *Seal & Return*.
 > Status: **Vision draft.** This document sets the direction, the pillars, the critical design calls and the roadmap. Systems are specified to the depth needed to prototype, not to ship. Numbers are starting values to be tuned, not commitments.
+
+### Decisions Log
+| Date | Decision | Impact |
+|---|---|---|
+| v0.2 | **Engine: Godot 4** | Tech architecture in §17.1 |
+| v0.2 | **Team: solo developer** | Roadmap fully rescoped (§17); multiplayer cut |
+| v0.2 | **Single-player only** | §15 closed |
+| v0.2 | **No pause in inventory** — the world keeps running | Real-time inventory rules (§14.5) |
+| v0.2 | **Companions: yes** — a dog (field) + one survivor (bunker) | New §20 |
+| v0.2 | **Story with an ending** | New §21; replaces the old "light narrative" stance |
+| open | Setting flavour | Proceeding with the fictional Cold-War Central-European region unless you object |
 
 ---
 
@@ -48,7 +59,7 @@ Every feature must serve at least one pillar. If it serves none, it's cut.
 ### 2.3 Anti-pillars (what this game is NOT)
 - Not a horde/zombie game. No wave defense.
 - Not a power fantasy shooter. Combat is short, lethal and avoidable.
-- Not a colony sim. One survivor (possibly a companion later). You don't manage 20 NPCs.
+- Not a colony sim. One survivor, one dog, one bunker-mate (§20). No recruiting, no managing 20 NPCs.
 - Not a crafting-tree grind. Few recipes, deep repair.
 
 ### 2.4 Tone & Original Visual Identity
@@ -444,7 +455,7 @@ Each zone has authored POIs with **environmental storytelling** (Zomboid does mu
 - **Shortcut creation**: clearing a collapsed corridor, rigging a ladder — permanent world changes that make return trips faster. (Persistent player-made shortcuts are a cheap source of satisfaction.)
 
 ### 12.5 Narrative
-Light, discoverable, optional. Main thread: *what happened in the region, and is anyone coming?* — via radio broadcasts, notes, and a few late-game locations. An "ending" (e.g., reaching a functioning evacuation point or establishing contact with an outside authority) gives players a goal without forcing it; sandbox continues.
+Superseded in v0.2 — the game now has a main story with endings. See §21.
 
 ---
 
@@ -509,7 +520,21 @@ The first 2 hours decide refunds and reviews. Rules:
 - **Mouse + keyboard primary** (WASD movement, mouse aim/facing, right-click context menus, radial menu for quick actions).
 - **Controller support** planned from the start (radial menus, smart targeting) — Steam Deck is a huge market for this genre; design inventory for gamepad from day one, it's very expensive to retrofit.
 
-### 14.5 Problems
+### 14.5 Real-time inventory (no pause)
+**Decision:** the world never pauses for inventory, containers, the map or the health panel outside the bunker. Only the system menu (Esc) pauses. This directly serves *Every Breath Has a Cost*: your filter drains while you rummage.
+
+Rules that keep it fair rather than frustrating:
+- **The inventory is a side panel covering ≤ 40% of the screen.** The character and surroundings stay visible; the camera shifts so the player stays in view.
+- **Audio never ducks.** Geiger clicks, footsteps and growls continue at full volume. The dog growls when something approaches (§20.2) — a built-in warning while you're in menus.
+- **Threat edge flash:** when the perception system flags something hostile noticing you, the panel's edge pulses. No more than that: the player still has to look.
+- **Actions take time, by container:** pocket 0.5 s, chest rig 1 s, belt 1.5 s, backpack 3–4 s (taking the pack off for faster access is an option, but it is then on the ground). Transfers queue with progress bars and cancel if you move.
+- **Quick-loot:** hold the interact key on a container to grab everything tagged *needed* (the shopping list, §7.4) or matching a saved filter. Most loot runs never need the full panel.
+- **Hotkeys for the life-or-death actions:** swap filter, bandage, light, ready weapon. These never need the panel.
+- **Loadout presets** only apply inside the bunker (setting out your gear is prep time, not field time).
+- **In the bunker** time keeps running too, but threats there are rare and *Wait/Sleep* fast-forwards, so it never feels hurried.
+- **Accessibility:** a sandbox option "slow time while in menus" exists but is off in every preset.
+
+### 14.6 Problems
 - *Iso occlusion* → wall cutaways, roof fade, interior reveal on entry.
 - *Context-menu overload* (Zomboid's known weakness) → context menus sorted by relevance, frequent actions on hotkeys.
 
@@ -517,7 +542,7 @@ The first 2 hours decide refunds and reviews. Rules:
 
 ## 15. Multiplayer — Evaluation
 
-**Recommendation: single-player at launch. Design for future co-op. Do not promise it.**
+**Decision (v0.2): single-player only.** As a solo developer, networking would cost more than any other feature in this document. The analysis below is kept for the record. The only "insurance" still worth doing is separating simulation data from presentation (§17.1), because it also makes saving, debugging and modding easier.
 
 | For | Against |
 |---|---|
@@ -544,56 +569,52 @@ The first 2 hours decide refunds and reviews. Rules:
 5. **Dose as a lifetime budget.** Radiation is a long-term resource you spend, not a health bar.
 6. **Decontamination as economic decision.** What you bring home and how you clean it matters.
 7. **Not a zombie game.** Ghouls are rare, territorial, photophobic and radioactive; fear comes from the air first.
+8. **A dog with no gas mask.** Your best sensor and only friend outside is the one creature who can't protect its lungs — until you build it a respirator. (This is the trailer shot.)
+9. **A story the systems write the ending of.** Your lifetime Dose, your companions' survival and your faction standing decide which ending you can reach (§21).
 
 **Store page hook:** *"Keep the bunker breathing. Every trip outside costs you something you can't get back."*
 
 ---
 
-## 17. Development Roadmap (indie team: 2–5 people)
+## 17. Development Roadmap (solo developer, Godot 4)
 
-Assumptions: 1–2 programmers, 1–2 artists, 1 designer/producer (often overlapping). Engine: **Godot 4** (free, good 3D, small team friendly) or **Unity** (larger asset/tooling ecosystem). Pick whichever your programmer is fastest in — this matters more than any feature difference.
+**Reality check.** Project Zomboid took a team more than a decade. A solo developer can ship this game only with: a style that hides mixed assets, systems built from data rather than hand-written content, a story told cheaply, and an Early Access release that pays for the second half. Everything below assumes ~40 hours/week. Scale the timeline linearly if part-time.
 
-### Phase 0 — Paper & Greybox Prototype (4–6 weeks)
-**Goal: prove the loop is fun with cubes.**
-- Iso camera, movement, one bunker (3 rooms), one generator + air filter + water tank with consumption.
-- One small surface area with 5 lootable buildings, fallout zones, filter timer.
-- Weight-based inventory.
-- Return + a simple decon screen.
-- **Kill test:** does a 20-minute session make the tester want to do "one more trip"? If not, fix before anything else.
+### 17.1 Godot technical architecture (decide these in Phase 0)
+- **Godot 4.x, pinned to one minor version** for the whole project; upgrade only between phases.
+- **GDScript** for gameplay. Move only profiled hot loops (machine and world sim, contamination spread) to C# or GDExtension if needed.
+- **3D with an orthographic `Camera3D` at a fixed isometric angle.** Posterize/pixel-snap post-process shader for the look. Roof/wall cutaway via a shader that fades geometry between the camera and the player.
+- **`GridMap` + `MeshLibrary`** for bunker cells and building modules. Buildings are reusable prefab scenes; the region is streamed in **chunk scenes**.
+- **Simulation separate from nodes.** Machines, items, contamination, factions and world clocks are plain data (`Resource` / `RefCounted` classes) ticking at low fixed rates (machines ~1 Hz, world sim per in-game hour). Nodes only *display* the sim. Benefits: trivial saving (serialize the sim), cheap off-screen simulation (machines keep running while you're outside), easier debugging, future modding.
+- **Content as data:** items, recipes, loot tables, machines and zones as `.tres` resources or JSON. Adding an item never requires code.
+- **Save files carry a version number from day one**, with migration functions.
+- **AI:** `NavigationServer3D` for paths; one shared **stimulus system** (noise/light/heat/scent events with radius and strength) used by enemies, the dog and the bunker signature.
+- **Atmosphere:** volumetric `FogVolume` + GPU particles for the fallout haze; the Geiger counter as a procedural audio player driven by the dose rate.
+- **Animation:** one humanoid rig with a retargeted, commercially licensed animation library (shared by player, survivor and humans), one quadruped rig (dog, hounds).
+- **Story/events:** a small flag + event system (custom JSON or a dialogue plugin such as Dialogic) for radio messages, notes and companion vignettes.
 
-### Phase 1 — Core Systems Prototype (3–4 months)
-- Machine part/wear model, status board, power network, cascading failure.
-- Contamination on items, Dose system, Geiger audio.
-- Basic stealth/perception, one ghoul type, one fauna type.
-- Simple crafting/repair, salvage.
-- Save/load (build early — it's always harder later).
-- **Milestone:** 3-hour playable greybox loop with internal playtests.
+### 17.2 Phases
 
-### Phase 2 — Vertical Slice (4–6 months)
-- Final art direction for bunker + one zone (Outskirts), lighting, haze, audio.
-- Excavation/construction, three networks, decon upgrades.
-- Signature system + one faction with a raid event.
-- First pass UI (incl. controller).
-- **Milestone:** a 60–90 minute slice that's trailer-ready. Use it for: Steam page, wishlists, publisher pitches, festival demos (Steam Next Fest).
+**Phase 0 — Grey-box loop (6–8 weeks).** Same goal as before: iso camera, 3-room bunker with generator/air/water consumption, one small surface area, filter clock, weight inventory with real-time panel, decon screen, save/load stub. *Kill test:* does a 20-minute session make a tester want "one more trip"?
 
-### Phase 3 — Content Production to Early Access (8–12 months)
-- Zones 2–4 (Town, Industrial, Wood), underground dungeon set.
-- 3 ghoul variants, fauna roster, 2 factions, reputation, trading.
-- Half-life world progression, seasons, weather.
-- Skills, manuals, ~60 recipes.
-- Difficulty presets + sandbox options.
-- **Early Access launch.** This genre's audience expects and supports EA; it funds the rest.
+**Phase 1 — Core systems (5–6 months).** Machine parts & wear, status board, power network, cascading failure; contamination & Dose; Geiger; stimulus/perception; one ghoul type, ash hounds; repair & salvage; full save/load. **Start a public devlog** (wishlists build slowly; start early). Playtest with 5–10 people monthly.
 
-### Phase 4 — Early Access to 1.0 (12–18 months)
-- Crater/Military zone, endgame, story ending.
-- 3rd faction, apex creatures, succession mode.
-- Mod support (data-driven items/recipes/loot tables — design for this from Phase 1).
-- Polish, optimisation, accessibility, localisation.
+**Phase 2 — Vertical slice (6–8 months).** Final look for the bunker + Outskirts; haze, lighting, audio; excavation and the three networks; the signature system; **the dog** (it is the marketing hook); the Act 1 opening. Launch the **Steam page**, release a demo for **Steam Next Fest**.
 
-### Post-1.0 candidates (only if justified by sales/players)
-Vehicles, co-op, new regions, companions, workshop modding tools.
+**Phase 3 — Early Access (10–14 months).** Town + Industrial zones; underground dungeon set; the bunker survivor (§20.3); 2 ghoul variants; 2 factions with reputation, raids and trading; the half-life world clock; skills, manuals, ~40 recipes; difficulty presets & sandbox. **Story playable through Act 2**, clearly labelled. Ship Early Access.
 
-**Total realistic timeline to Early Access: ~18–24 months. To 1.0: ~3–4 years.**
+**Phase 4 — Early Access → 1.0 (12–18 months).** The Wood + Crater/Military zones; Act 3 and all endings; apex creatures; succession mode; third faction (if time); ~60 recipes; mod support; localisation; Steam Deck verification.
+
+**Realistic totals (solo, full-time): Early Access ≈ 2–2.5 years, 1.0 ≈ 3.5–4.5 years.**
+
+### 17.3 What to pay for
+Even a small budget goes furthest on: **music & sound design** (the atmosphere is half audio), **Steam capsule/key art** (decides click-through), and possibly **character modelling**. Buy modular environment kits and adapt them under the shader rather than modelling every building.
+
+### 17.4 Cut list (decide now, cut without guilt when behind)
+In order: third faction → hydroponics → the Wood zone (merge its hazards into Outskirts edge) → dust storms → succession mode → apex creatures. **Never cut:** filter clock, decon, machine wear, signature, the dog, the ending.
+
+### Post-1.0 candidates
+Vehicles, new regions, more companions, modding tools.
 
 ---
 
@@ -608,16 +629,120 @@ Vehicles, co-op, new regions, companions, workshop modding tools.
 | Being seen as "Zomboid clone" | Medium | High | Distinct art direction, no hordes, lead marketing with bunker + filter clock + signature |
 | Self-sufficient late game | Medium | High | Never-closed-loop rule (§4.4) |
 | Save system complexity (huge simulated world state) | High | High | Build save/load in Phase 1, keep sim data-driven |
+| **Solo developer burnout** | High | Fatal | Fixed weekly hours, public devlog for accountability, cut list (§17.4) decided in advance, Early Access revenue before Act 3 |
+| **Art throughput for one person** | High | High | Low-poly + posterize shader hides mixed asset sources; buy modular kits; freelance key art, music and SFX |
+| **Story scope (writing + content for 3 acts)** | Medium | High | Story delivered through radio, notes and short text vignettes — no cutscenes, no voice at launch, no dialogue trees |
 
 ---
 
-## 19. Open Questions (decisions needed from you)
+## 19. Open Questions
 
-1. **Setting flavour:** fictional Central-European Cold-War region (recommended for identity) vs American setting (more familiar to the core market, but closer to Fallout/Zomboid)?
-2. **Engine & team:** what is your team size and which engine do you know?
-3. **Real-time vs pausable:** real-time with pause for inventory (Zomboid) or fully real-time? (Recommendation: real-time, time slows during inventory management outside, full pause in bunker menus.)
-4. **Companion NPC:** a single companion (e.g., a dog or a wounded survivor who stays in the bunker) could add huge emotional weight cheaply. Worth it?
-5. **Narrative weight:** pure sandbox, or a light main thread with an ending?
+1. **Setting flavour** (still open): proceeding with the fictional Cold-War Central-European region. Object now if you want an American setting — it changes art references and writing voice.
+2. **Your art skills / budget:** can you model and texture in 3D yourself (e.g. Blender), or should the plan assume bought kits + freelancers?
+3. **Can the dog die?** Recommendation: yes on Survivor and Fallout, with a clearly visible "Companions can die" toggle — some players won't buy a game where the dog dies, and that toggle on the store page earns goodwill.
+4. **Platforms:** PC (Steam) + Steam Deck assumed. Consoles are a post-1.0 port question.
+
+---
+
+## 20. Companions
+
+### 20.1 Decision
+Two companions with **different, non-overlapping roles**. Neither needs combat AI from a humanoid — that is the single most expensive thing to build, and we avoid it. No recruitment system: these two are characters, not colonists.
+
+### 20.2 The Dog — field companion
+**How you meet:** early Act 1, in the Outskirts, guarding its dead owner. It won't come with you until you've left food twice. (Teaches patience and uses the food economy.)
+
+**What it does:**
+- **Scent:** sniffs out containers holding food or medicine (marked with a subtle icon) and detects ghouls/hounds *before* you hear them — growling at distance, barking up close.
+- **Early warning vs stealth:** barking is noise. The *Quiet* command suppresses barking but also its warnings. A meaningful trade-off, not a toggle with a right answer.
+- **Carries saddlebags** (~6 kg, small bulk) — a real but modest inventory boost.
+- **Commands (radial menu):** Follow, Stay, Quiet, Search, Go Home (returns to the bunker on its own — risky across dangerous ground).
+
+**Why it fits the identity:**
+- **No mask.** The dog takes Dose much faster than you in hot zones. Early on, you leave it at home for dangerous trips (losing its sensor) or risk it. A mid-game manual lets you build a **dog respirator** — a major emotional milestone and the trailer shot.
+- **Fur is porous.** It comes home contaminated. Washing it at decon costs water; skipping it raises bunker contamination. The dog joins the decon screen as its own row.
+- **It eats and drinks**, adding real pressure to the food and water economy.
+- **It can be injured** (treat in the medical bay) and, depending on settings, die (§19.3).
+
+**Build cost:** one quadruped rig, ~15 animations, follow/search/alert behaviour on top of the shared stimulus system. If the dog falls far behind off-screen, it catches up out of sight (no visible teleport).
+
+### 20.3 The Survivor — bunker companion
+**How you meet:** end of Act 1. A weak distress call on the radio leads to a wounded survivor (placeholder name: **Ilse**, a former radio technician). Bringing her home is the first big story beat. If you fail or refuse, the story continues — she's found dead later and her notebook gives the same plot information, but you lose everything below.
+
+**What she does:**
+- **Never leaves the bunker** (her injury explains it). No humanoid combat or field AI is needed.
+- **Maintenance jobs you assign** on a simple daily task board: refuel the generator, swap a filter, tend hydroponics, wash decon gear. Limited by her skills, a few tasks per day and her own needs. This eases "my bunker died while I was away" frustration without removing bunker pressure.
+- **She is the bunker's voice.** With a handheld radio you get her warnings in the field ("Battery's at twenty percent." "Something's at the hatch."). Radio range is gear progression.
+- **She brings a skill set** (Electrics + Radio) that unlocks recipes you can't make alone, and is central to decoding the Signal (§21).
+- **She doubles life-support load:** food, water, air, heat. A second person makes every system matter more.
+- **Morale (3 states: Steady / Worn / Breaking)** driven by food, light, comfort and *comfort items* you bring back: books, records, photographs, a deck of cards. This gives non-practical loot a purpose and makes exploration more personal. A breaking survivor works slower and may make mistakes.
+- **She can get sick, irradiated or killed** (raids, air failure). Her survival affects the endings.
+
+**Story delivery:** short text vignettes in the bunker, triggered by events (first dog meeting, a raid survived, a found photograph, Act changes). No dialogue trees — at most a choice of two replies at key moments.
+
+**Build cost:** humanoid in-bunker behaviours only (work, eat, sleep, sit, react) using the shared rig. Moderate, and focused where players spend a lot of time.
+
+### 20.4 Problems & mitigations
+| Problem | Mitigation |
+|---|---|
+| Feeding companions becomes a chore | They eat from the pantry automatically; you only manage *supply*, not feeding actions |
+| Survivor automation removes bunker tension | Job limit per day, skill limits, her own needs, and she can't fix what she lacks parts for |
+| Dog pathing breaks in iso clutter | Off-screen catch-up, stay command, simple navmesh agent |
+| Dog death causes refunds/outrage | Store-page-visible toggle, strong warnings before lethal exposure |
+| Companions make the game feel less lonely | Intentional: loneliness is strongest in Act 1 (no one), then contrast. Losing them later hurts *because* of that |
+
+---
+
+## 21. Story & Ending
+
+### 21.1 Premise
+The game starts about two weeks after the strikes. You sealed yourself in during the first days; the bunker's pre-war supplies are running low and the first machine is about to fail. The radio has been silent. **The central question: is anyone coming?**
+
+### 21.2 The Signal
+On day ~3 an automated broadcast begins: a call sign, tones and fragments of numbers. It is the spine of the story and is decoded progressively through play, not cutscenes.
+
+### 21.3 Structure — three acts tied to the half-life world
+Story beats are gated by **progress** (items found, places reached), not by days — with one exception, the deadline in Act 2.
+
+**Act 1 — Seal (Outskirts, ~days 1–15).** Learn the bunker and the loop. Meet the dog. The Signal starts. The distress call leads to Ilse. *Ends* when you bring her home (or find her notebook).
+
+**Act 2 — Signal (Town, Industrial, Wood).** Ilse identifies the Signal as a military evacuation beacon but can't read it. Building a direction-finding radio needs:
+- a **codebook** (Town — police station / post office),
+- **antenna components** (Industrial Belt — the rail yard's signal mast),
+- a **triangulation reading** from high ground (the Wood's fire tower).
+
+Factions want the Signal too: the **Garrison** claims it as theirs; the **Scrappers** want to sell what it leads to. Your reputation choices here shape Act 3. Decoding reveals an **evacuation date** — the game's only soft deadline (≈ day 90 on Survivor; scaled by difficulty). Meanwhile, radiation decay is opening the Crater.
+
+**Act 3 — Source (Crater / Military facility).** Deep in the underground facility you find the truth: a sealed rail tunnel to the uncontaminated coast, one last automated train, **limited places**, and **medical screening at the gate that refuses anyone above a Dose threshold.** Everything you've been spending all game comes due here.
+
+### 21.4 Endings (driven by systems, not dialogue choices)
+| Ending | Conditions | Tone |
+|---|---|---|
+| **Leave Together** | Reach the train before the date, your Dose below the threshold, companions alive | Hopeful, earned |
+| **Send Them On** | Your Dose is too high — you can put Ilse and the dog on the train, but not yourself. You walk back to the bunker alone | Bittersweet; the "true" emotional ending for many players |
+| **Their Train** | The Garrison holds the facility (high Garrison reputation, or you sided with them) — you can leave as one of theirs, leaving others behind | Grim, morally compromised |
+| **Keeper** | Miss the date, or choose to stay. You rebroadcast the Signal from your bunker and become the region's shelter. Unlocks endless sandbox with incoming survivors as a light late-game layer | Open, defiant |
+| **Succession** | You die before the end. A new survivor finds your bunker, your notes and the story progress you made | Continuation, not failure |
+
+Every ending is a short in-engine sequence + 4–6 illustrated epilogue slides reflecting factions, companions and the region's state. Cheap to produce, high emotional return. After any non-final ending, players may continue in sandbox.
+
+### 21.5 How it's told (solo-dev scale)
+- **Radio:** broadcasts, faction chatter, weather, Ilse's field warnings. Text first; voice is a post-launch upgrade.
+- **Notes, logs and manuals** found in the world, including the rival bunker whose logs double as a tutorial.
+- **Environmental storytelling** in authored POIs.
+- **Companion vignettes** in the bunker.
+- **No cutscenes, no dialogue trees, no voice at launch.** Target: main story 20–30 hours on Survivor.
+
+### 21.6 Why it works with the systems
+- The **Dose budget** (§6.2) becomes the emotional climax instead of just a stat.
+- The **half-life world** paces the acts naturally: the Crater opens when the story needs it.
+- **Companions** give the ending stakes; the **evacuation date** gives the campaign pacing without fail states.
+- **Factions** feed both the sandbox and the ending.
+
+### 21.7 Problems
+- *Sandbox players resent a deadline.* → The deadline only removes the train endings; "Keeper" is always available, and sandbox presets can disable the deadline entirely.
+- *Story gated behind items the RNG won't give.* → Story-critical items are authored placements, never random loot.
+- *Replayability once the story is known.* → Procedural overlays, a different Signal day each run, multiple endings, and harder presets.
 
 ---
 
