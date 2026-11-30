@@ -23,6 +23,8 @@ var _board_label: Label
 var _death: PanelContainer
 var _death_label: Label
 var _log: Array[String] = []
+var _slot_melee: Button
+var _slot_gun: Button
 
 
 func _ready() -> void:
@@ -66,6 +68,19 @@ func _ready() -> void:
 	_log_label = _label(root, 15)
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UI.place(_log_label, 0, 0, 0, 0, 16, 60, 620, 260)
+
+	# Weapon hotbar (bottom right): click or press 1 / 2
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	root.add_child(bar)
+	UI.place(bar, 1, 1, 1, 1, -470, -58, -16, -14)
+	bar.alignment = BoxContainer.ALIGNMENT_END
+	_slot_melee = UI.make_button("", Callable(Game, "toggle_equip").bind("crowbar"))
+	_slot_gun = UI.make_button("", Callable(Game, "toggle_equip").bind("pistol"))
+	for b in [_slot_melee, _slot_gun]:
+		b.custom_minimum_size = Vector2(200, 40)
+		b.add_theme_font_size_override("font_size", 15)
+		bar.add_child(b)
 
 	inventory = InventoryPanel.new()
 	inventory.main = main
@@ -156,6 +171,9 @@ func _process(_delta: float) -> void:
 			_filter_label.text = "MASK FILTER %d%%   ~%d:%02d at this pace   (spares: %d)" % [
 				int(Game.mask_filter * 100.0), int(secs) / 60, int(secs) % 60, Game.count_in(Game.inventory, "mask_filter")]
 
+	_update_slot(_slot_melee, "crowbar", "1  Crowbar")
+	_update_slot(_slot_gun, "pistol", "2  Pistol  %d/8" % Game.pistol_mag)
+
 	var p = main.player
 	if p.busy_left > 0.0:
 		_busy_bar.visible = true
@@ -167,6 +185,14 @@ func _process(_delta: float) -> void:
 
 	if _board.visible:
 		_board_label.text = Game.status_report()
+
+
+func _update_slot(b: Button, id: String, text: String) -> void:
+	var carried := Game.count_in(Game.inventory, id) > 0
+	b.text = text if carried else text.get_slice("  ", 0) + "  —"
+	b.disabled = not carried
+	var active := carried and Game.equipped == id
+	b.modulate = Color(1.0, 0.9, 0.45) if active else Color(0.8, 0.8, 0.8)
 
 
 func _on_message(text: String) -> void:

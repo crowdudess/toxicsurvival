@@ -225,6 +225,7 @@ func _process(delta: float) -> void:
 	_update_roofs()
 	_update_noise(delta)
 	_update_hand()
+	_cleanup_piles()
 	_update_nearest()
 	_ash.global_position = player.global_position + Vector3(0, 8, 0)
 
@@ -622,6 +623,36 @@ func take_needed(c: Interactable) -> void:
 		Game.say("Nothing in here the bunker needs right now.")
 		return
 	player.start_action("Grabbing needed items", 0.6 * picks.size(), Callable(self, "_do_take").bind(picks, c.items))
+
+
+## Dropped items land in a lootable pile at your feet (reused if one is already there).
+func drop_items(items: Array) -> void:
+	var pile = null
+	for p in get_tree().get_nodes_in_group("pile"):
+		if p.global_position.distance_to(player.global_position) < 1.8:
+			pile = p
+			break
+	if pile == null:
+		pile = Interactable.new()
+		pile.is_container = true
+		pile.container_name = "Dropped items"
+		pile.items = []
+		pile.radius = 1.6
+		pile.add_to_group("pile")
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.6, 0.3, 0.5)
+		builder.mesh_node(bm, builder.mat(Color(0.50, 0.42, 0.28)), Vector3(0, -0.35, 0), pile)
+		add_child(pile)
+		pile.global_position = player.global_position + Vector3(0, 0.5, 0) + player.global_transform.basis.z * 0.7
+	for it in items:
+		Game.move_item(it, Game.inventory, pile.items)
+	Game.say("Dropped %s on the ground." % (Game.item_name(items[0]) if items.size() == 1 else "%d items" % items.size()))
+
+
+func _cleanup_piles() -> void:
+	for p in get_tree().get_nodes_in_group("pile"):
+		if p.items.is_empty() and p != hud.inventory.container:
+			p.queue_free()
 
 
 func _do_take(picks: Array, from: Array) -> void:

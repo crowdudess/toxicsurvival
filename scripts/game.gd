@@ -359,6 +359,42 @@ func equip(id: String) -> void:
 		return
 	equipped = id
 	say("%s in hand." % String(DB.ITEMS[id]["name"]))
+	inventory_changed.emit()
+
+## Inventory "Equip" button: equips, or holsters if already in hand.
+func toggle_equip(id: String) -> void:
+	if equipped == id:
+		equipped = ""
+		say("Weapon put away.")
+		inventory_changed.emit()
+	else:
+		equip(id)
+
+## Eat / drink / use a specific carried item in the field. Contaminated food and water cost dose.
+func consume_item(item: Dictionary) -> void:
+	var i := index_of_same(inventory, item)
+	if i < 0:
+		return
+	var kind := String(info(item)["kind"])
+	var c := float(item["contam"])
+	match kind:
+		"food":
+			hunger = minf(hunger + 35.0, 100.0)
+			say("You eat the %s." % item_name(item).to_lower())
+		"water":
+			thirst = minf(thirst + 35.0, 100.0)
+			say("You drink.")
+		"med":
+			health = minf(health + 20.0, max_health())
+			say("Wound dressed. +20 health.")
+		_:
+			return
+	if c >= CLEAN_THRESHOLD and (kind == "food" or kind == "water"):
+		var extra := c * 40.0
+		dose += extra
+		say("It tastes of metal. +%.0f mSv swallowed." % extra)
+	inventory.remove_at(i)
+	inventory_changed.emit()
 
 func weapon_ready() -> bool:
 	if equipped != "" and count_in(inventory, equipped) == 0:
