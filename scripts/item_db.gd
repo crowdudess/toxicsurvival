@@ -1,0 +1,49 @@
+extends RefCounted
+## Item definitions and loot tables. Pure data: adding an item never needs new code.
+## weight in kg; porous items absorb contamination deeply (washing only partly cleans them).
+
+const ITEMS := {
+	"ration":        {"name": "Canned ration",        "weight": 0.5,  "porous": false, "kind": "food"},
+	"water_bottle":  {"name": "Water bottle (1 L)",   "weight": 1.0,  "porous": false, "kind": "water", "litres": 1.0},
+	"water_jug":     {"name": "Water jug (10 L)",     "weight": 10.5, "porous": false, "kind": "water", "litres": 10.0},
+	"fuel_can":      {"name": "Fuel can (5 L)",       "weight": 5.0,  "porous": false, "kind": "fuel"},
+	"mask_filter":   {"name": "Mask filter",          "weight": 0.3,  "porous": true,  "kind": "mask_filter"},
+	"air_cartridge": {"name": "HEPA cartridge",       "weight": 2.0,  "porous": true,  "kind": "air_cartridge"},
+	"spark_plug":    {"name": "Spark plug",           "weight": 0.1,  "porous": false, "kind": "part"},
+	"circuit_board": {"name": "Circuit board",        "weight": 0.3,  "porous": false, "kind": "part"},
+	"bandage":       {"name": "Bandage",              "weight": 0.1,  "porous": true,  "kind": "med"},
+	"scrap":         {"name": "Scrap metal",          "weight": 2.0,  "porous": false, "kind": "material"},
+	"cloth":         {"name": "Cloth",                "weight": 0.4,  "porous": true,  "kind": "material"},
+	"book":          {"name": "Paperback book",       "weight": 0.4,  "porous": true,  "kind": "comfort"},
+}
+
+## [item_id, weight] pairs per building type.
+const LOOT_TABLES := {
+	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1]],
+	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1]],
+	"clinic":     [["bandage", 4], ["mask_filter", 3], ["air_cartridge", 1], ["water_bottle", 2]],
+	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1]],
+}
+
+const CONTAINER_NAMES := {
+	"house":      ["Kitchen cupboard", "Wardrobe", "Desk", "Pantry shelf"],
+	"garage":     ["Toolbox", "Workbench", "Metal shelf", "Jerrycan rack"],
+	"clinic":     ["Medicine cabinet", "Supply shelf", "Filing cabinet"],
+	"industrial": ["Parts bin", "Staff locker", "Shipping crate", "Maintenance cage"],
+}
+
+
+static func roll(table: String, count: int, rng: RandomNumberGenerator) -> Array:
+	var entries: Array = LOOT_TABLES[table]
+	var total := 0
+	for e in entries:
+		total += int(e[1])
+	var out: Array = []
+	for i in count:
+		var r := rng.randi_range(1, total)
+		for e in entries:
+			r -= int(e[1])
+			if r <= 0:
+				out.append(String(e[0]))
+				break
+	return out

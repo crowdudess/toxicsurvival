@@ -1,4 +1,4 @@
-# HALF-LIFE OF A HOME — Game Design Document (v0.2, Vision Draft)
+# HALF-LIFE OF A HOME — Game Design Document (v0.3, Vision Draft)
 
 > Working title only. Alternatives: *Dosimeter*, *Below the Ash*, *Seal & Return*.
 > Status: **Vision draft.** This document sets the direction, the pillars, the critical design calls and the roadmap. Systems are specified to the depth needed to prototype, not to ship. Numbers are starting values to be tuned, not commitments.
@@ -12,7 +12,11 @@
 | v0.2 | **No pause in inventory** — the world keeps running | Real-time inventory rules (§14.5) |
 | v0.2 | **Companions: yes** — a dog (field) + one survivor (bunker) | New §20 |
 | v0.2 | **Story with an ending** | New §21; replaces the old "light narrative" stance |
-| open | Setting flavour | Proceeding with the fictional Cold-War Central-European region unless you object |
+| v0.3 | **Setting: fictional Cold-War Central-European region** | §2.4 confirmed |
+| v0.3 | **Art: grey-box from code now, free CC0 packs + custom later** | §17.3 |
+| v0.3 | **Companions can die** (store-visible toggle) | §20.2 |
+| v0.3 | **Platform: PC / Steam** | Controller and Steam Deck become post-launch nice-to-haves (§14.4) |
+| v0.3 | **Phase 0 prototype started** | `README.md`, `docs/specs/expedition_loop.md` |
 
 ---
 
@@ -518,7 +522,7 @@ The first 2 hours decide refunds and reviews. Rules:
 
 ### 14.4 Controls
 - **Mouse + keyboard primary** (WASD movement, mouse aim/facing, right-click context menus, radial menu for quick actions).
-- **Controller support** planned from the start (radial menus, smart targeting) — Steam Deck is a huge market for this genre; design inventory for gamepad from day one, it's very expensive to retrofit.
+- **Controller support:** not a launch target (PC / Steam, mouse + keyboard). Keep every input behind named `InputMap` actions and avoid hover-only UI so a gamepad/Steam Deck pass stays cheap later.
 
 ### 14.5 Real-time inventory (no pause)
 **Decision:** the world never pauses for inventory, containers, the map or the health panel outside the bunker. Only the system menu (Esc) pauses. This directly serves *Every Breath Has a Cost*: your filter drains while you rummage.
@@ -603,12 +607,15 @@ Rules that keep it fair rather than frustrating:
 
 **Phase 3 — Early Access (10–14 months).** Town + Industrial zones; underground dungeon set; the bunker survivor (§20.3); 2 ghoul variants; 2 factions with reputation, raids and trading; the half-life world clock; skills, manuals, ~40 recipes; difficulty presets & sandbox. **Story playable through Act 2**, clearly labelled. Ship Early Access.
 
-**Phase 4 — Early Access → 1.0 (12–18 months).** The Wood + Crater/Military zones; Act 3 and all endings; apex creatures; succession mode; third faction (if time); ~60 recipes; mod support; localisation; Steam Deck verification.
+**Phase 4 — Early Access → 1.0 (12–18 months).** The Wood + Crater/Military zones; Act 3 and all endings; apex creatures; succession mode; third faction (if time); ~60 recipes; mod support; localisation; (optional) controller / Steam Deck pass.
 
 **Realistic totals (solo, full-time): Early Access ≈ 2–2.5 years, 1.0 ≈ 3.5–4.5 years.**
 
-### 17.3 What to pay for
-Even a small budget goes furthest on: **music & sound design** (the atmosphere is half audio), **Steam capsule/key art** (decides click-through), and possibly **character modelling**. Buy modular environment kits and adapt them under the shader rather than modelling every building.
+### 17.3 Art pipeline (decided v0.3)
+1. **Phase 0–1: grey-box from code.** Every object is a primitive built in `scripts/world_builder.gd`. The look comes from lighting, the zone palettes and the post-process shader (`shaders/post.gdshader`: pixel snap, desaturation, zone tint, posterize, vignette). This is the playable prototype in the repo now.
+2. **Phase 2: free CC0 low-poly packs**, e.g. Kenney and Quaternius, plus CC0-filtered models from Poly Pizza. Swap meshes in place of the primitives. The posterize shader and a shared, limited palette hide mismatched sources. Recolour textures to the two palettes in §2.4. Track every asset's licence in `ASSETS.md`.
+3. **Signature pieces made custom** (in Blender, or commissioned): the player with mask and filter canister, the dog and its respirator, the ghouls, the generator and the bunker hatch. Players remember these, so they shouldn't come from a public pack.
+4. **What to pay for:** music and sound design (half the atmosphere is audio), the Steam capsule/key art (it decides click-through), then the signature characters.
 
 ### 17.4 Cut list (decide now, cut without guilt when behind)
 In order: third faction → hydroponics → the Wood zone (merge its hazards into Outskirts edge) → dust storms → succession mode → apex creatures. **Never cut:** filter clock, decon, machine wear, signature, the dog, the ending.
@@ -637,10 +644,7 @@ Vehicles, new regions, more companions, modding tools.
 
 ## 19. Open Questions
 
-1. **Setting flavour** (still open): proceeding with the fictional Cold-War Central-European region. Object now if you want an American setting — it changes art references and writing voice.
-2. **Your art skills / budget:** can you model and texture in 3D yourself (e.g. Blender), or should the plan assume bought kits + freelancers?
-3. **Can the dog die?** Recommendation: yes on Survivor and Fallout, with a clearly visible "Companions can die" toggle — some players won't buy a game where the dog dies, and that toggle on the store page earns goodwill.
-4. **Platforms:** PC (Steam) + Steam Deck assumed. Consoles are a post-1.0 port question.
+None blocking. The next decisions come out of Phase 0 playtests: filter length, time scale and decon water cost (see `docs/specs/expedition_loop.md` §8).
 
 ---
 
@@ -662,7 +666,7 @@ Two companions with **different, non-overlapping roles**. Neither needs combat A
 - **No mask.** The dog takes Dose much faster than you in hot zones. Early on, you leave it at home for dangerous trips (losing its sensor) or risk it. A mid-game manual lets you build a **dog respirator** — a major emotional milestone and the trailer shot.
 - **Fur is porous.** It comes home contaminated. Washing it at decon costs water; skipping it raises bunker contamination. The dog joins the decon screen as its own row.
 - **It eats and drinks**, adding real pressure to the food and water economy.
-- **It can be injured** (treat in the medical bay) and, depending on settings, die (§19.3).
+- **It can be injured** (treat in the medical bay) and **can die** (decided v0.3). A clearly labelled "Companions can die" toggle (on by default, shown on the store page) lets players who can't bear it switch it off.
 
 **Build cost:** one quadruped rig, ~15 animations, follow/search/alert behaviour on top of the shared stimulus system. If the dog falls far behind off-screen, it catches up out of sight (no visible teleport).
 

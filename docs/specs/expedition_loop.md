@@ -1,0 +1,90 @@
+# Expedition Loop Spec (Phase 0)
+
+> Implements GDD §3, §5, §6.3, §7 at prototype depth. **Every number here is mirrored in `scripts/game.gd` constants** — change both together. All values are first-pass guesses meant to be tuned in playtests.
+
+## 1. Time
+
+| Value | Setting | Why |
+|---|---|---|
+| Time scale | 1 game day = 1 real hour (`TIME_SCALE = 24`) | Close to the genre norm; a 15-minute trip ≈ 6 game hours, long enough for bunker systems to move noticeably |
+| Day starts | 08:00 on day 1 | — |
+| Pause | Only the system menu pauses. Inventory, containers, decon and the status board don't | GDD §14.5 |
+| Sleep | 8 game hours, simulated in 15-minute steps (machines can fail while you sleep) | Cascades must be possible overnight |
+
+## 2. The filter clock
+
+`filter drain per real second = dust × exertion ÷ 600`
+
+| Factor | Values |
+|---|---|
+| One mask filter | **10 real minutes** at dust 1.0, walking |
+| Dust | 1.0 open surface; up to +1.5 (clinic zone), +2.5 (industrial hot zone), +1.0 (open hot spot); smooth falloff to the zone edge |
+| Exertion | 0.7 idle · 1.0 walking · 2.0 sprinting · +0.5 if Heavy/Overloaded |
+| Swap a filter | `F`, 3 s, mask open during the swap (full exposure); moving cancels it |
+| No filter / mask open | Full dose rate **and** 0.03 health/s per dust point (≈ 1.8 HP/min in normal air, ~5 HP/min in the hot zone) |
+
+**Design intent:** a starter kit (mask + 1 spare) gives ~20 minutes of calm walking, ~10 if you sprint everywhere. The HUD shows "~m:ss at this pace" so players learn the exertion trade-off by watching it change.
+
+## 3. Radiation (Dose)
+
+| Value | Setting |
+|---|---|
+| Background, open surface | 1.5 mSv per game hour |
+| Zone cores | +12 (clinic), +25 (hot spot), +40 (industrial) mSv/h |
+| Mask protection | Blocks the inhaled 65% — external 35% always gets through |
+| Carried contamination | +0.5 mSv/h per contamination point carried |
+| Bunker | `bunker_contamination × 3` mSv/h + carried items |
+| Thresholds | 100 warn · **250: max health −1 per 20 mSv above** (capped at −50) · 1000: ongoing damage |
+
+Reference trip: 6 game hours in open air with a mask ≈ 3 mSv. A careful 1-hour dip into the industrial core ≈ 15–20 mSv. Lifetime budget lasts dozens of expeditions if you respect zones and a handful if you don't.
+
+## 4. Contamination
+
+| Rule | Value |
+|---|---|
+| Item states | clean < 0.05 ≤ contaminated < 0.5 ≤ **HOT** |
+| Loot in zones | container contamination = (local rad − background) ÷ 40, ±30% |
+| Pick-up while carrying | `rad ÷ 40 × 0.01` per second; porous items ×3 |
+| Tracking it inside | Entering the living area dirty: +0.01 bunker contamination/s, plus 0.004/s per contamination point carried |
+| Bunker clean-up | −0.05/h with power (filtration), −0.01/h without |
+| Quarantine decay | ×e^(−0.03/h) — a HOT item (0.6) is clean again in ~3–4 game days |
+
+## 5. Decon
+
+| Action | Cost | Effect |
+|---|---|---|
+| Shower (always) | 5 L | Clears the "dirty" flag on the player |
+| Wash | 2 L per item | Hard items → clean. Porous items → 40% of their contamination |
+| Quarantine | free | To the lead locker; decays over time; retrieve later |
+| Discard | free | Gone |
+| Defaults | clean → keep · hard → wash · porous < 0.3 → wash · porous ≥ 0.3 → quarantine |
+
+A typical return with 8 dirty items costs ~21 L of water. **Water is the hidden expedition cost**, which makes the water tank a shopping-list item.
+
+## 6. Inventory & weight
+
+| Load (of 20 kg capacity) | State | Effect |
+|---|---|---|
+| ≤ 50% | Light | Normal, sprint 5.2 m/s |
+| ≤ 100% | Loaded | Speed ×0.92 |
+| ≤ 130% | Heavy | ×0.75, no sprint, exertion +0.5 (filters drain faster) |
+| > 130% | Overloaded | ×0.45, no sprint, exertion +0.5 |
+
+Transfer time per item: `0.4 s + 0.08 s/kg` (a 5 kg fuel can ≈ 0.8 s, a 10.5 kg water jug ≈ 1.2 s). Quick-loot (`Q`) takes 0.6 s per item the bunker currently needs.
+
+## 7. Bunker consumption (what sends you outside)
+
+| System | Rate | Starting stock | Fix |
+|---|---|---|---|
+| Generator fuel | 0.4 L/game hour | 14 L (~35 h) + 1 can in the locker | Fuel can = 5 L (~12.5 h) |
+| Generator wear | 0.5%/h | 80% | Spark plug: +40% (when below 70%) |
+| Air cartridge | 1 h/h while powered | 30 h | HEPA cartridge = 72 h |
+| CO2 | +5/h with no power or no cartridge, −25/h when filtered | 0 | Above 60%: health loss in the bunker, can't sleep |
+| Food | hunger −2.5/h; ration +35 | 4 rations | ~1.7 rations per game day |
+| Water | thirst −4/h; a drink is 0.5 L for +35 | 50 L | Bottle +1 L, jug +10 L |
+
+**First failure lands on day 2** (fuel runs out around hour 35 without refuelling). That teaches the loop without any tutorial text.
+
+## 8. Phase 0 kill test
+
+Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

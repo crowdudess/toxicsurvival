@@ -1,0 +1,23 @@
+; Engine configuration file.
+; Phase 0 grey-box prototype — see README.md and docs/GDD.md.
+
+config_version=5
+
+[application]
+
+config/name="Toxic Survival (Phase 0 prototype)"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "Forward Plus")
+
+[autoload]
+
+Game="*res://scripts/game.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=1
