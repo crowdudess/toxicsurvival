@@ -184,7 +184,16 @@ func build_bunker(main: Node) -> Dictionary:
 	box(o + Vector3(-4.0, 0.0, 0), Vector3(0.6, 0.03, 2.0), C_HAZARD_YELLOW, false)
 
 	# --- Airlock / decon (dirty side)
-	interactable(o + Vector3(-11.2, 0, 0), "Ladder to the surface hatch", Callable(main, "go_surface"), Vector3(0.8, 2.4, 1.2), C_HAZARD_YELLOW)
+	# Stairs up toward the blast door (climbing is a timed action, E)
+	for i in 4:
+		box(o + Vector3(-10.2 - i * 0.4, 0, 0), Vector3(0.4, 0.3 * (i + 1), 1.8), C_CONCRETE.darkened(0.05 * i))
+	box(o + Vector3(-10.0, 0.01, 0), Vector3(0.15, 0.02, 1.8), C_HAZARD_YELLOW, false)
+	var up := Interactable.new()
+	up.position = o + Vector3(-10.6, 0.5, 0)
+	up.label = "Stairs up to the blast door"
+	up.action = Callable(main, "go_surface")
+	up.radius = 1.9
+	root.add_child(up)
 	interactable(o + Vector3(-8, 0, -4.2), "Decontamination station", Callable(main, "open_decon"), Vector3(2.0, 2.0, 0.9), Color(0.55, 0.70, 0.78))
 	container(o + Vector3(-8, 0, 4.2), "Quarantine locker (lead-lined)", Game.quarantine, Vector3(1.6, 1.8, 0.8), Color(0.30, 0.32, 0.38))
 	box(o + Vector3(-10.5, 0, -4.3), Vector3(1.0, 1.7, 0.4), Color(0.45, 0.42, 0.30))         # dirty-suit rack
@@ -216,8 +225,9 @@ func build_bunker(main: Node) -> Dictionary:
 
 # ---------------------------------------------------------------- surface
 
-func build_surface(main: Node) -> void:
-	box(Vector3(0, -0.2, 0), Vector3(WORLD_HALF * 2 + 10, 0.2, WORLD_HALF * 2 + 10), C_GROUND)
+## Returns {"door_left": Node3D, "door_right": Node3D} — the blast door hinge pivots.
+func build_surface(main: Node) -> Dictionary:
+	_ground_with_hole(STAIRWELL)
 	for s in [-1.0, 1.0]:
 		invisible_wall(Vector3(s * (WORLD_HALF + 1), 2, 0), Vector3(1, 6, WORLD_HALF * 2 + 4))
 		invisible_wall(Vector3(0, 2, s * (WORLD_HALF + 1)), Vector3(WORLD_HALF * 2 + 4, 6, 1))
@@ -225,10 +235,9 @@ func build_surface(main: Node) -> void:
 	box(Vector3(0, -0.19, 5), Vector3(WORLD_HALF * 2, 0.2, 6), C_ROAD, false)
 	box(Vector3(-6, -0.19, 0), Vector3(6, 0.2, WORLD_HALF * 2), C_ROAD, false)
 
-	# Bunker hatch + exhaust vent (the bunker's surface signature)
-	interactable(Vector3(0, 0, -1.6), "Bunker hatch  [go below]", Callable(main, "go_bunker"), Vector3(2.2, 0.7, 1.6), C_CONCRETE)
-	box(Vector3(0, 0.7, -1.6), Vector3(1.0, 0.08, 1.0), C_HAZARD_YELLOW, false)
-	cylinder(Vector3(2.0, 0, -2.4), 0.18, 1.6, C_METAL)
+	# Bunker entrance: blast door + stairwell + exhaust vent (the bunker's surface signature)
+	var door := _bunker_entrance(main)
+	cylinder(Vector3(2.6, 0, -4.0), 0.18, 1.8, C_METAL)
 	_blocked.append(Rect2(-8, -8, 16, 16))
 
 	# Hazard zones: (centre, radius, extra mSv/h at the core, extra dust)
@@ -246,6 +255,81 @@ func build_surface(main: Node) -> void:
 	building(Vector3(40, 0, 35), 9, 7, "garage", "north")
 
 	_scatter()
+	return door
+
+
+## Stairwell cut into the ground: x in [-1.25, 1.25], z in [-6, -1.5]. Stairs descend toward -z.
+const STAIRWELL := Rect2(-1.25, -6.0, 2.5, 4.5)
+const STAIR_STEPS := 9
+const STAIR_RISE := 0.33
+const STAIR_RUN := 0.5
+const STAIRS_TOP := Vector3(0, 0.1, -1.0)       # just inside the door
+const STAIRS_BOTTOM := Vector3(0, -2.85, -5.6)  # landing in front of the tunnel
+const DOOR_OUTSIDE := Vector3(0, 0.1, 0.8)      # where you stand after climbing out
+
+
+func _ground_with_hole(hole: Rect2) -> void:
+	var h := WORLD_HALF + 5.0
+	var x0 := hole.position.x
+	var x1 := hole.end.x
+	var z0 := hole.position.y
+	var z1 := hole.end.y
+	# north, south, west, east pieces around the hole (top surface at y = 0)
+	box(Vector3(0, -0.2, (-h + z0) / 2.0), Vector3(h * 2.0, 0.2, z0 + h), C_GROUND)
+	box(Vector3(0, -0.2, (z1 + h) / 2.0), Vector3(h * 2.0, 0.2, h - z1), C_GROUND)
+	box(Vector3((-h + x0) / 2.0, -0.2, (z0 + z1) / 2.0), Vector3(x0 + h, 0.2, z1 - z0), C_GROUND)
+	box(Vector3((x1 + h) / 2.0, -0.2, (z0 + z1) / 2.0), Vector3(h - x1, 0.2, z1 - z0), C_GROUND)
+
+
+func _bunker_entrance(main: Node) -> Dictionary:
+	var floor_y := -STAIR_STEPS * STAIR_RISE          # ≈ -3.0
+	var base_y := floor_y - 0.3
+	var wall_h := 1.0 - base_y                        # walls rise 1 m above ground as a parapet
+	var zc := STAIRWELL.get_center().y
+	var depth := STAIRWELL.size.y
+	# Stairwell walls (sides + back) and landing
+	box(Vector3(-1.4, base_y, zc), Vector3(0.3, wall_h, depth + 0.3), C_CONCRETE)
+	box(Vector3(1.4, base_y, zc), Vector3(0.3, wall_h, depth + 0.3), C_CONCRETE)
+	box(Vector3(0, base_y, STAIRWELL.position.y - 0.15), Vector3(3.1, wall_h, 0.3), C_CONCRETE)
+	box(Vector3(0, base_y, zc), Vector3(2.5, 0.3, depth), C_BUNKER_FLOOR)
+	# Steps
+	for i in STAIR_STEPS:
+		var top := -(i + 1) * STAIR_RISE
+		var z := STAIRWELL.end.y - (i + 0.5) * STAIR_RUN
+		box(Vector3(0, base_y, z), Vector3(2.5, top - base_y, STAIR_RUN), C_CONCRETE.darkened(0.1 + i * 0.04))
+	# Tunnel mouth at the bottom + a dim glow leaking up the stairs
+	box(Vector3(0, floor_y, STAIRWELL.position.y + 0.02), Vector3(1.4, 2.2, 0.05), Color(0.02, 0.02, 0.02), false)
+	omni(Vector3(0, floor_y + 1.4, STAIRWELL.position.y + 0.8), Color(1.0, 0.65, 0.35), 1.2, 4.5)
+
+	# Portal frame around the door
+	var door_z := STAIRWELL.end.y + 0.15
+	box(Vector3(-1.6, 0, door_z), Vector3(0.5, 3.0, 0.7), C_CONCRETE)
+	box(Vector3(1.6, 0, door_z), Vector3(0.5, 3.0, 0.7), C_CONCRETE)
+	box(Vector3(0, 2.6, door_z), Vector3(3.7, 0.5, 0.7), C_CONCRETE, false)
+	box(Vector3(0, 2.75, door_z + 0.36), Vector3(3.0, 0.2, 0.02), C_HAZARD_YELLOW, false)
+	# The doorway is always blocked physically: going down is a scripted walk (E), never a fall.
+	invisible_wall(Vector3(0, 1.5, STAIRWELL.end.y - 0.15), Vector3(2.5, 3.0, 0.2))
+
+	# Two door leaves on hinge pivots; main.gd swings them open with a tween
+	var steel := Color(0.24, 0.29, 0.22)
+	var left := Node3D.new()
+	left.position = Vector3(-1.25, 0, door_z)
+	root.add_child(left)
+	box(Vector3(0.625, 0, 0), Vector3(1.25, 2.6, 0.2), steel, true, left)
+	box(Vector3(0.625, 1.1, 0.11), Vector3(1.25, 0.18, 0.02), C_HAZARD_YELLOW, false, left)
+	var right := Node3D.new()
+	right.position = Vector3(1.25, 0, door_z)
+	root.add_child(right)
+	box(Vector3(-0.625, 0, 0), Vector3(1.25, 2.6, 0.2), steel, true, right)
+	box(Vector3(-0.625, 1.1, 0.11), Vector3(1.25, 0.18, 0.02), C_HAZARD_YELLOW, false, right)
+
+	var it := Interactable.new()
+	it.position = Vector3(0, 0.5, door_z + 0.9)
+	it.action = Callable(main, "use_blast_door")
+	it.label_func = Callable(main, "label_blast_door")
+	it.radius = 2.0
+	root.add_child(it)
+	return {"door_left": left, "door_right": right}
 
 
 func hazard_zone(centre: Vector3, r: float, rad: float, dust: float) -> void:

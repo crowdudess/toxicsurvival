@@ -9,6 +9,7 @@ var camera: Camera3D
 var is_moving := false
 var is_sprinting := false
 var mask_open := false            # true while swapping filters: you breathe raw air
+var scripted := false             # true during cutscene-style moves (walking the stairs)
 
 # Timed action (searching, transferring, swapping filters...). Moving cancels it.
 var busy_left := 0.0
@@ -18,7 +19,7 @@ var _busy_done: Callable
 
 
 func start_action(label: String, seconds: float, done: Callable) -> bool:
-	if busy_left > 0.0 or Game.dead:
+	if busy_left > 0.0 or Game.dead or scripted:
 		return false
 	busy_label = label
 	busy_total = seconds
@@ -59,7 +60,7 @@ func exertion() -> float:
 
 
 func _physics_process(delta: float) -> void:
-	if Game.dead:
+	if Game.dead or scripted:
 		velocity = Vector3.ZERO
 		return
 

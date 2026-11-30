@@ -8,8 +8,9 @@ const Interactable = preload("res://scripts/interactable.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
 const Geiger = preload("res://scripts/geiger.gd")
 
-const SURFACE_SPAWN := Vector3(0, 0.1, 1.2)
-const AIRLOCK_SPAWN := Vector3(-9.8, 0.1, 0)      # relative to the bunker origin
+const AIRLOCK_SPAWN := Vector3(-9.3, 0.1, 0)      # relative to the bunker origin
+const DOOR_OPEN_ANGLE := 100.0                      # degrees each leaf swings outward
+const DOOR_SWING_TIME := 1.6
 const CLEAN_AREA_X := -4.0                          # bunker-local x beyond which is the living area
 
 var builder: WorldBuilder
@@ -27,13 +28,19 @@ var _ash: CPUParticles3D
 var _bunker_lights: Array = []
 var _emergency: OmniLight3D
 var _flicker_t := 0.0
+var _door_left: Node3D
+var _door_right: Node3D
+var _door_open := false
+var _door_moving := false
 
 
 func _ready() -> void:
 	Game.reset()
 	builder = WorldBuilder.new(self)
 	_setup_environment()
-	builder.build_surface(self)
+	var door := builder.build_surface(self)
+	_door_left = door["door_left"]
+	_door_right = door["door_right"]
 	var b := builder.build_bunker(self)
 	_bunker_lights = b["lights"]
 	_emergency = b["emergency"]
@@ -219,7 +226,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _interact() -> void:
-	if nearest == null or Game.dead:
+	if nearest == null or Game.dead or player.scripted:
 		return
 	if nearest.is_container:
 		hud.open_container(nearest)
@@ -232,11 +239,83 @@ func _interact() -> void:
 func go_surface() -> void:
 	if Game.mask_filter <= 0.0 and Game.count_in(Game.inventory, "mask_filter") == 0:
 		Game.say("WARNING: no usable mask filter. Going up without one is suicide.")
-	player.start_action("Cycling the airlock", 2.0, Callable(self, "_enter_zone").bind("surface", SURFACE_SPAWN))
+	player.start_action("Climbing the stairs", 2.0, Callable(self, "_climb_out"))
 
 
-func go_bunker() -> void:
-	player.start_action("Opening the hatch", 2.0, Callable(self, "_enter_zone").bind("bunker", WorldBuilder.BUNKER_ORIGIN + AIRLOCK_SPAWN))
+# ---------------------------------------------------------------- blast door & stairs
+
+func label_blast_door() -> String:
+	if _door_moving:
+		return "Blast door — moving..."
+	if _door_open:
+		return "Stairs down to the bunker  [E descend]"
+	return "Blast door  [E open]"
+
+
+func use_blast_door() -> void:
+	if _door_moving:
+		return
+	if _door_open:
+		_descend()
+	else:
+		player.start_action("Unlocking the blast door", 1.2, Callable(self, "_swing_door").bind(true))
+
+
+func _swing_door(open: bool, delay := 0.0) -> void:
+	_door_moving = true
+	var angle := deg_to_rad(DOOR_OPEN_ANGLE) if open else 0.0
+	var tw := create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+	tw.tween_property(_door_left, "rotation:y", -angle, DOOR_SWING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(_door_right, "rotation:y", angle, DOOR_SWING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(Callable(self, "_door_done").bind(open))
+	if open:
+		Game.say("Bolts retract. The blast door grinds open.")
+
+
+func _door_done(open: bool) -> void:
+	_door_open = open
+	_door_moving = false
+	if not open and Game.zone == "surface":
+		Game.say("The blast door seals behind you.")
+
+
+func _descend() -> void:
+	hud.close_all()
+	player.scripted = true
+	player.rotation.y = PI                       # face down the stairs (-z)
+	var tw := create_tween()
+	tw.tween_property(player, "global_position", WorldBuilder.STAIRS_TOP, 0.5)
+	tw.tween_property(player, "global_position", WorldBuilder.STAIRS_BOTTOM, 2.2)
+	tw.tween_callback(Callable(self, "_arrive_below"))
+
+
+func _arrive_below() -> void:
+	# The door closes behind you on the way down.
+	_door_left.rotation.y = 0.0
+	_door_right.rotation.y = 0.0
+	_door_open = false
+	player.scripted = false
+	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + AIRLOCK_SPAWN)
+
+
+func _climb_out() -> void:
+	_enter_zone("surface", WorldBuilder.STAIRS_BOTTOM)
+	player.scripted = true
+	player.rotation.y = 0.0                      # face up the stairs (+z)
+	_door_left.rotation.y = -deg_to_rad(DOOR_OPEN_ANGLE)
+	_door_right.rotation.y = deg_to_rad(DOOR_OPEN_ANGLE)
+	_door_open = true
+	var tw := create_tween()
+	tw.tween_property(player, "global_position", WorldBuilder.STAIRS_TOP, 2.2)
+	tw.tween_property(player, "global_position", WorldBuilder.DOOR_OUTSIDE, 0.6)
+	tw.tween_callback(Callable(self, "_finish_climb"))
+
+
+func _finish_climb() -> void:
+	player.scripted = false
+	_swing_door(false, 1.0)
 
 
 func open_decon() -> void:

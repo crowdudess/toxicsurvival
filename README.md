@@ -26,8 +26,8 @@ Everything is built from code with primitive shapes. There is no imported art ye
 
 **The loop to test**
 1. Read the **status board**, then grab a spare filter and the fuel can from the **storage locker**.
-2. Take the **ladder** in the airlock and scavenge the houses, garages, clinic (contaminated) and industrial site (hot) before your filter runs out.
-3. Come back through the **hatch**, use the **decon station** (it costs water), then refuel the **generator**, fill the **water tank** and stock the **pantry**.
+2. Use the **stairs** in the airlock (E) to climb out through the blast door. Scavenge the houses, garages, clinic (contaminated) and industrial site (hot) before your filter runs out.
+3. Back at the entrance, press E to open the **blast door** and E again to walk down the stairs. Then use the **decon station** (it costs water), then refuel the **generator**, fill the **water tank** and stock the **pantry**.
 4. The generator runs dry around day 2 if you ignore it. Watch what fails after that.
 
 ## Project layout
