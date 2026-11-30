@@ -29,7 +29,7 @@ var _dirty := true
 
 
 func _ready() -> void:
-	UI.place(self, 1, 0, 1, 1, -760, 56, -12, -110)
+	UI.place(self, 1, 0, 1, 1, -760, 150, -14, -96)
 	add_theme_stylebox_override("panel", UI.panel_style())
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 16)
@@ -40,14 +40,11 @@ func _ready() -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 6)
 	cols.add_child(left)
-	left.add_child(UI.label("YOU", 17, Color(0.95, 0.85, 0.45)))
+	left.add_child(UI.label("YOU", 17, UI.AMBER))
 	_weight_label = UI.label("", 14)
 	left.add_child(_weight_label)
-	_weight_bar = ProgressBar.new()
-	_weight_bar.show_percentage = false
-	_weight_bar.custom_minimum_size = Vector2(0, 10)
+	_weight_bar = UI.bar(UI.GREEN, 10)
 	_weight_bar.max_value = 130.0
-	_weight_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(_weight_bar)
 	_status_label = UI.label("", 13, Color(0.75, 0.78, 0.72))
 	left.add_child(_status_label)
@@ -59,7 +56,7 @@ func _ready() -> void:
 	_cont_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cont_col.add_theme_constant_override("separation", 6)
 	cols.add_child(_cont_col)
-	_cont_title = UI.label("", 17, Color(0.95, 0.85, 0.45))
+	_cont_title = UI.label("", 17, UI.AMBER)
 	_cont_col.add_child(_cont_title)
 	_cont_col.add_child(UI.small_button("Take everything the bunker needs  [Q]", Callable(self, "_take_needed"), 0))
 	_cont_col.add_child(HSeparator.new())
@@ -115,12 +112,12 @@ func _process(_delta: float) -> void:
 	_weight_label.text = "%.1f / %.0f kg   ·   %s" % [w, Game.CARRY_CAPACITY, Game.encumbrance()]
 	_weight_bar.value = pct
 	var enc := Game.encumbrance()
-	var bar_col := Color(0.45, 0.75, 0.40)
+	var bar_col := UI.GREEN
 	if enc == "Loaded":
-		bar_col = Color(0.85, 0.75, 0.30)
+		bar_col = UI.YELLOW
 	elif enc == "Heavy" or enc == "Overloaded":
-		bar_col = Color(0.90, 0.35, 0.25)
-	_weight_bar.modulate = bar_col
+		bar_col = UI.RED
+	UI.set_bar_color(_weight_bar, bar_col)
 	_status_label.text = "In hand: %s     Mask filter: %d%%" % [
 		String(DB.ITEMS[Game.equipped]["name"]) if Game.weapon_ready() else "nothing", int(Game.mask_filter * 100.0)]
 	if _dirty:

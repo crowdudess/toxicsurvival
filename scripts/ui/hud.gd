@@ -1,30 +1,58 @@
 extends CanvasLayer
-## HUD + panels, built in code. The world never pauses behind these panels (GDD §14.5).
+## HUD + panels, built in code on one shared theme (ui_util.gd). The world never pauses behind
+## these panels (GDD §14.5).
+##
+## Layout:  status card + message log (top left) · filter gauge (top centre) · dosimeter (top right)
+##          vitals (bottom left) · interaction prompt (bottom centre) · weapon slots (bottom right)
 
 const InventoryPanel = preload("res://scripts/ui/inventory_panel.gd")
 const DeconPanel = preload("res://scripts/ui/decon_panel.gd")
 const UI = preload("res://scripts/ui/ui_util.gd")
+const LOG_LINES := 6
 
 var main                           # main.gd (untyped to avoid a preload cycle)
 var inventory: InventoryPanel
 var decon: DeconPanel
 
+# Status card
 var _clock: Label
-var _dosimeter: Label
-var _needs: Label
-var _filter_box: VBoxContainer
-var _filter_bar: ProgressBar
-var _filter_label: Label
-var _prompt: Label
-var _busy_bar: ProgressBar
-var _log_label: Label
-var _board: PanelContainer
-var _board_label: Label
-var _death: PanelContainer
-var _death_label: Label
+var _zone_chip: PanelContainer
+var _power_chip: PanelContainer
+# Log
+var _log_box: VBoxContainer
 var _log: Array[String] = []
+# Dosimeter
+var _rate: Label
+var _lifetime: Label
+# Filter gauge
+var _filter_panel: PanelContainer
+var _filter_bar: ProgressBar
+var _filter_time: Label
+var _filter_note: Label
+# Vitals
+var _health_bar: ProgressBar
+var _health_val: Label
+var _food_bar: ProgressBar
+var _food_val: Label
+var _water_bar: ProgressBar
+var _water_val: Label
+var _load_bar: ProgressBar
+var _load_val: Label
+var _dirty_chip: PanelContainer
+var _enc_chip: PanelContainer
+# Prompt
+var _prompt_panel: PanelContainer
+var _prompt_key: PanelContainer
+var _prompt_text: Label
+var _busy_bar: ProgressBar
+# Weapon slots
 var _slot_melee: Button
 var _slot_gun: Button
+# Overlays
+var _board: PanelContainer
+var _board_label: Label
+var _death: Control
+var _death_label: Label
 
 
 func _ready() -> void:
@@ -32,97 +60,224 @@ func _ready() -> void:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UI.build_theme()
 	add_child(root)
 
-	_clock = _label(root, 16)
-	UI.place(_clock, 0, 0, 0, 0, 16, 12, 700, 40)
-
-	_dosimeter = _label(root, 16)
-	_dosimeter.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	UI.place(_dosimeter, 1, 0, 1, 0, -360, 12, -16, 90)
-
-	_filter_box = VBoxContainer.new()
-	root.add_child(_filter_box)
-	UI.place(_filter_box, 0.5, 0, 0.5, 0, -200, 10, 200, 60)
-	_filter_label = _label(_filter_box, 15)
-	_filter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_filter_bar = ProgressBar.new()
-	_filter_bar.show_percentage = false
-	_filter_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_filter_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_filter_bar.custom_minimum_size = Vector2(400, 14)
-	_filter_box.add_child(_filter_bar)
-
-	_needs = _label(root, 16)
-	UI.place(_needs, 0, 1, 0, 1, 16, -96, 760, -12)
-
-	_prompt = _label(root, 17)
-	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UI.place(_prompt, 0.5, 1, 0.5, 1, -450, -110, 450, -80)
-	_busy_bar = ProgressBar.new()
-	_busy_bar.show_percentage = false
-	_busy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_busy_bar)
-	UI.place(_busy_bar, 0.5, 1, 0.5, 1, -150, -74, 150, -60)
-
-	_log_label = _label(root, 15)
-	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UI.place(_log_label, 0, 0, 0, 0, 16, 60, 620, 260)
-
-	# Weapon hotbar (bottom right): click or press 1 / 2
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 8)
-	root.add_child(bar)
-	UI.place(bar, 1, 1, 1, 1, -470, -58, -16, -14)
-	bar.alignment = BoxContainer.ALIGNMENT_END
-	_slot_melee = UI.make_button("", Callable(Game, "toggle_equip").bind("crowbar"))
-	_slot_gun = UI.make_button("", Callable(Game, "toggle_equip").bind("pistol"))
-	for b in [_slot_melee, _slot_gun]:
-		b.custom_minimum_size = Vector2(200, 40)
-		b.add_theme_font_size_override("font_size", 15)
-		bar.add_child(b)
+	_build_status(root)
+	_build_log(root)
+	_build_dosimeter(root)
+	_build_filter(root)
+	_build_vitals(root)
+	_build_prompt(root)
+	_build_slots(root)
 
 	inventory = InventoryPanel.new()
 	inventory.main = main
 	root.add_child(inventory)
-
 	decon = DeconPanel.new()
 	root.add_child(decon)
-
-	_board = PanelContainer.new()
-	root.add_child(_board)
-	UI.place(_board, 0.5, 0.5, 0.5, 0.5, -330, -220, 330, 220)
-	var bv := VBoxContainer.new()
-	_board.add_child(bv)
-	_board_label = _label(bv, 16)
-	_board_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bv.add_child(UI.make_button("Close", Callable(_board, "hide")))
-	_board.visible = false
-
-	_death = PanelContainer.new()
-	root.add_child(_death)
-	UI.place(_death, 0.5, 0.5, 0.5, 0.5, -260, -90, 260, 90)
-	var dv := VBoxContainer.new()
-	_death.add_child(dv)
-	_death_label = _label(dv, 20)
-	_death_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dv.add_child(UI.make_button("Start over", Callable(self, "_restart")))
-	_death.visible = false
+	_build_board(root)
+	_build_death(root)
 
 	Game.message.connect(_on_message)
 	Game.died.connect(_on_died)
 
 
-# ---------------------------------------------------------------- helpers
+# ---------------------------------------------------------------- building
 
-func _label(parent: Node, font_size: int) -> Label:
-	var l := Label.new()
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_constant_override("outline_size", 6)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(l)
-	return l
+func _card(parent: Control) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	p.add_child(v)
+	return v
+
+
+func _build_status(root: Control) -> void:
+	var v := _card(root)
+	UI.place(v.get_parent() as Control, 0, 0, 0, 0, 14, 14, 330, 14)
+	_clock = UI.label("", 22, UI.AMBER, true)
+	v.add_child(_clock)
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 6)
+	v.add_child(chips)
+	_zone_chip = UI.chip("BUNKER", UI.TEXT)
+	_power_chip = UI.chip("POWER ON", UI.GREEN)
+	chips.add_child(_zone_chip)
+	chips.add_child(_power_chip)
+
+
+func _build_log(root: Control) -> void:
+	_log_box = VBoxContainer.new()
+	_log_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_log_box.add_theme_constant_override("separation", 2)
+	root.add_child(_log_box)
+	UI.place(_log_box, 0, 0, 0, 0, 16, 104, 560, 300)
+	for i in LOG_LINES:
+		var l := UI.label("", 14)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_log_box.add_child(l)
+
+
+func _build_dosimeter(root: Control) -> void:
+	var v := _card(root)
+	UI.place(v.get_parent() as Control, 1, 0, 1, 0, -244, 14, -14, 14)
+	v.add_child(UI.caption("Dosimeter"))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(row)
+	_rate = UI.label("0.0", 32, UI.GREEN, true)
+	row.add_child(_rate)
+	var unit := UI.label(" mSv/h", 14, UI.DIM)
+	unit.size_flags_vertical = Control.SIZE_SHRINK_END
+	row.add_child(unit)
+	_lifetime = UI.label("", 13, UI.DIM, true)
+	_lifetime.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(_lifetime)
+
+
+func _build_filter(root: Control) -> void:
+	var v := _card(root)
+	_filter_panel = v.get_parent() as PanelContainer
+	UI.place(_filter_panel, 0.5, 0, 0.5, 0, -230, 14, 230, 14)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var cap := UI.caption("Mask filter")
+	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(cap)
+	_filter_time = UI.label("", 18, UI.GREEN, true)
+	head.add_child(_filter_time)
+	_filter_bar = UI.bar(UI.GREEN, 12)
+	v.add_child(_filter_bar)
+	_filter_note = UI.label("", 12, UI.DIM)
+	_filter_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_filter_note)
+
+
+func _vital_row(v: VBoxContainer, title: String, color: Color) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	v.add_child(row)
+	var cap := UI.caption(title)
+	cap.custom_minimum_size = Vector2(58, 0)
+	row.add_child(cap)
+	var b := UI.bar(color, 10)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(b)
+	var val := UI.label("", 13, UI.TEXT, true)
+	val.custom_minimum_size = Vector2(74, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(val)
+	return [b, val]
+
+
+func _build_vitals(root: Control) -> void:
+	var v := _card(root)
+	UI.place(v.get_parent() as Control, 0, 1, 0, 1, 14, -14, 380, -14)
+	(v.get_parent() as Control).grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var r := _vital_row(v, "Health", UI.GREEN)
+	_health_bar = r[0]
+	_health_val = r[1]
+	r = _vital_row(v, "Food", Color(0.85, 0.65, 0.35))
+	_food_bar = r[0]
+	_food_val = r[1]
+	r = _vital_row(v, "Water", Color(0.40, 0.70, 0.95))
+	_water_bar = r[0]
+	_water_val = r[1]
+	r = _vital_row(v, "Load", UI.GREEN)
+	_load_bar = r[0]
+	_load_val = r[1]
+	_load_bar.max_value = 130.0
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 6)
+	v.add_child(chips)
+	_enc_chip = UI.chip("LIGHT", UI.GREEN)
+	_dirty_chip = UI.chip("CONTAMINATED — DECON", UI.YELLOW)
+	chips.add_child(_enc_chip)
+	chips.add_child(_dirty_chip)
+
+
+func _build_prompt(root: Control) -> void:
+	_prompt_panel = PanelContainer.new()
+	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_prompt_panel)
+	UI.place(_prompt_panel, 0.5, 1, 0.5, 1, -330, -96, 330, -96)
+	_prompt_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_prompt_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_prompt_panel.add_child(v)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	_prompt_key = UI.chip("E", UI.AMBER)
+	row.add_child(_prompt_key)
+	_prompt_text = UI.label("", 16)
+	row.add_child(_prompt_text)
+	_busy_bar = UI.bar(UI.AMBER, 6)
+	v.add_child(_busy_bar)
+
+
+func _build_slots(root: Control) -> void:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	root.add_child(bar)
+	UI.place(bar, 1, 1, 1, 1, -440, -70, -14, -14)
+	bar.alignment = BoxContainer.ALIGNMENT_END
+	_slot_melee = UI.make_button("", Callable(Game, "toggle_equip").bind("crowbar"))
+	_slot_gun = UI.make_button("", Callable(Game, "toggle_equip").bind("pistol"))
+	for b in [_slot_melee, _slot_gun]:
+		b.custom_minimum_size = Vector2(200, 56)
+		b.add_theme_font_size_override("font_size", 15)
+		bar.add_child(b)
+
+
+func _build_board(root: Control) -> void:
+	_board = PanelContainer.new()
+	root.add_child(_board)
+	UI.place(_board, 0.5, 0.5, 0.5, 0.5, -360, -250, 360, 250)
+	var screen := UI.box(Color(0.03, 0.07, 0.04, 0.97), Color(0.25, 0.55, 0.30), 2, 6, 20)
+	_board.add_theme_stylebox_override("panel", screen)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_board.add_child(v)
+	_board_label = UI.label("", 16, UI.GREEN, true)
+	_board_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_board_label)
+	var close := UI.make_button("CLOSE  [Esc]", Callable(_board, "hide"))
+	close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	v.add_child(close)
+	_board.visible = false
+
+
+func _build_death(root: Control) -> void:
+	_death = ColorRect.new()
+	(_death as ColorRect).color = Color(0.05, 0.0, 0.0, 0.75)
+	root.add_child(_death)
+	_death.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var card := PanelContainer.new()
+	_death.add_child(card)
+	UI.place(card, 0.5, 0.5, 0.5, 0.5, -280, -120, 280, 120)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	card.add_child(v)
+	var title := UI.label("YOU DIED", 34, UI.RED)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	_death_label = UI.label("", 15)
+	_death_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_death_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_death_label)
+	var again := UI.make_button("START OVER", Callable(self, "_restart"))
+	again.custom_minimum_size = Vector2(200, 40)
+	again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(again)
+	_death.visible = false
 
 
 # ---------------------------------------------------------------- panels
@@ -150,61 +305,121 @@ func close_all() -> void:
 # ---------------------------------------------------------------- per frame
 
 func _process(_delta: float) -> void:
-	_clock.text = "%s    %s    Power: %s" % [Game.clock_text(), Game.zone.to_upper(), "ON" if Game.power_on else "OFF"]
-	_dosimeter.text = "DOSIMETER\n%.1f mSv/h\nlifetime %.0f mSv" % [Game.dose_rate, Game.dose]
-	_needs.text = "Health %d/%d   Food %d   Water %d   %s\nLoad %.1f / %.0f kg  (%s)\n%s" % [
-		int(Game.health), int(Game.max_health()), int(Game.hunger), int(Game.thirst),
-		"[dirty — needs decon]" if Game.player_dirty else "",
-		Game.carried_weight(), Game.CARRY_CAPACITY, Game.encumbrance(), Game.weapon_text()]
-
 	var surface: bool = Game.zone == "surface"
-	_filter_box.visible = surface
+
+	# Status card
+	_clock.text = Game.clock_text().to_upper()
+	UI.set_chip(_zone_chip, "SURFACE" if surface else "BUNKER", UI.YELLOW if surface else UI.TEXT)
+	UI.set_chip(_power_chip, "POWER ON" if Game.power_on else "POWER OFF", UI.GREEN if Game.power_on else UI.RED)
+
+	# Dosimeter
+	var rate: float = Game.dose_rate
+	_rate.text = "%.1f" % rate
+	_rate.add_theme_color_override("font_color", UI.GREEN if rate < 5.0 else (UI.YELLOW if rate < 20.0 else UI.RED))
+	_lifetime.text = "LIFETIME %d mSv" % int(Game.dose)
+
+	# Filter gauge
+	_filter_panel.visible = surface
 	if surface:
-		_filter_bar.value = Game.mask_filter * 100.0
+		var f: float = Game.mask_filter
+		_filter_bar.value = f * 100.0
+		UI.set_bar_color(_filter_bar, UI.level_color(f))
 		var drain: float = Game.filter_drain_per_sec
-		var secs := Game.mask_filter / drain if drain > 0.0 else 0.0
-		if Game.mask_filter <= 0.0:
-			_filter_label.text = "MASK FILTER SPENT — [F] swap"
+		var secs := f / drain if drain > 0.0 else 0.0
+		var spares := Game.count_in(Game.inventory, "mask_filter")
+		if f <= 0.0:
+			_filter_time.text = "SPENT"
+			_filter_note.text = "Breathing raw fallout — press F to fit a spare (%d)" % spares
 		elif main.player.mask_open:
-			_filter_label.text = "MASK OPEN — swapping filter"
+			_filter_time.text = "OPEN"
+			_filter_note.text = "Mask open while swapping filter"
 		else:
-			_filter_label.text = "MASK FILTER %d%%   ~%d:%02d at this pace   (spares: %d)" % [
-				int(Game.mask_filter * 100.0), int(secs) / 60, int(secs) % 60, Game.count_in(Game.inventory, "mask_filter")]
+			_filter_time.text = "%d:%02d" % [int(secs) / 60, int(secs) % 60]
+			_filter_note.text = "%d%% · at this pace · %d spare%s" % [int(f * 100.0), spares, "" if spares == 1 else "s"]
+		_filter_time.add_theme_color_override("font_color", UI.level_color(f))
 
-	_update_slot(_slot_melee, "crowbar", "1  Crowbar")
-	_update_slot(_slot_gun, "pistol", "2  Pistol  %d/8" % Game.pistol_mag)
+	# Vitals
+	var mh: float = Game.max_health()
+	_health_bar.max_value = 100.0
+	_health_bar.value = Game.health
+	UI.set_bar_color(_health_bar, UI.level_color(Game.health / 100.0))
+	_health_val.text = "%d/%d" % [int(Game.health), int(mh)]
+	_food_bar.value = Game.hunger
+	_food_val.text = "%d%%" % int(Game.hunger)
+	_water_bar.value = Game.thirst
+	_water_val.text = "%d%%" % int(Game.thirst)
+	var w := Game.carried_weight()
+	_load_bar.value = w / Game.CARRY_CAPACITY * 100.0
+	_load_val.text = "%.1f kg" % w
+	var enc := Game.encumbrance()
+	var enc_col := UI.GREEN
+	if enc == "Loaded":
+		enc_col = UI.YELLOW
+	elif enc == "Heavy" or enc == "Overloaded":
+		enc_col = UI.RED
+	UI.set_bar_color(_load_bar, enc_col)
+	UI.set_chip(_enc_chip, enc.to_upper(), enc_col)
+	_dirty_chip.visible = Game.player_dirty
 
+	# Weapon slots
+	_update_slot(_slot_melee, "crowbar", "1", "CROWBAR", "")
+	_update_slot(_slot_gun, "pistol", "2", "PISTOL", "%d / 8  ·  %d mag" % [Game.pistol_mag, Game.count_in(Game.inventory, "ammo_box")])
+
+	# Prompt / timed action
 	var p = main.player
 	if p.busy_left > 0.0:
+		_prompt_panel.visible = true
+		_prompt_key.visible = false
 		_busy_bar.visible = true
 		_busy_bar.value = (1.0 - p.busy_left / p.busy_total) * 100.0
-		_prompt.text = p.busy_label + "..."
-	else:
+		_prompt_text.text = p.busy_label + "..."
+	elif main.nearest and not p.scripted:
+		_prompt_panel.visible = true
+		_prompt_key.visible = true
 		_busy_bar.visible = false
-		_prompt.text = ("[E] " + main.nearest.get_label()) if main.nearest else ""
+		_prompt_text.text = String(main.nearest.get_label()).replace("[E ", "[")
+	else:
+		_prompt_panel.visible = false
 
 	if _board.visible:
 		_board_label.text = Game.status_report()
 
 
-func _update_slot(b: Button, id: String, text: String) -> void:
+func _update_slot(b: Button, id: String, key: String, title: String, extra: String) -> void:
 	var carried := Game.count_in(Game.inventory, id) > 0
-	b.text = text if carried else text.get_slice("  ", 0) + "  —"
-	b.disabled = not carried
 	var active := carried and Game.equipped == id
-	b.modulate = Color(1.0, 0.9, 0.45) if active else Color(0.8, 0.8, 0.8)
+	b.text = "%s   %s%s" % [key, title, ("\n" + extra) if extra != "" and carried else ""]
+	if not carried:
+		b.text = "%s   %s\nnot carried" % [key, title]
+	b.disabled = not carried
+	if active:
+		b.add_theme_stylebox_override("normal", UI.box(Color(0.32, 0.27, 0.10), UI.AMBER, 2, 3, 6))
+		b.add_theme_color_override("font_color", UI.AMBER)
+	else:
+		b.remove_theme_stylebox_override("normal")
+		b.remove_theme_color_override("font_color")
 
 
 func _on_message(text: String) -> void:
-	_log.append("• " + text)
-	while _log.size() > 6:
+	_log.append(text)
+	while _log.size() > LOG_LINES:
 		_log.remove_at(0)
-	_log_label.text = "\n".join(PackedStringArray(_log))
+	# Newest line at the bottom, brightest; older lines fade out.
+	var labels := _log_box.get_children()
+	for i in labels.size():
+		var l := labels[i] as Label
+		var idx := _log.size() - labels.size() + i
+		if idx < 0:
+			l.text = ""
+			continue
+		l.text = "› " + _log[idx]
+		var age := labels.size() - 1 - i
+		l.modulate = Color(1, 1, 1, clampf(1.0 - age * 0.15, 0.3, 1.0))
 
 
 func _on_died(reason: String) -> void:
 	close_all()
-	_death_label.text = "YOU DIED\n%s\n%s · lifetime dose %.0f mSv" % [reason, Game.clock_text(), Game.dose]
+	_death_label.text = "%s\n\n%s  ·  lifetime dose %d mSv" % [reason, Game.clock_text(), int(Game.dose)]
 	_death.visible = true
 
 

@@ -4,36 +4,55 @@ extends PanelContainer
 
 const UI = preload("res://scripts/ui/ui_util.gd")
 const ACTIONS := ["keep", "wash", "quarantine", "discard"]
+const ACTION_COLORS := {
+	"keep": Color(0.75, 0.75, 0.70), "wash": Color(0.45, 0.75, 0.95),
+	"quarantine": Color(0.97, 0.85, 0.35), "discard": Color(1.0, 0.40, 0.33),
+}
 
 var _plan: Array = []              # [item, action]
 var _rows: VBoxContainer
 var _cost: Label
+var _tank_bar: ProgressBar
 
 
 func _ready() -> void:
-	UI.place(self, 0.5, 0.5, 0.5, 0.5, -380, -280, 380, 280)
+	UI.place(self, 0.5, 0.5, 0.5, 0.5, -430, -300, 430, 300)
+	add_theme_stylebox_override("panel", UI.panel_style())
 	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
 	add_child(v)
-	var title := Label.new()
-	title.text = "DECONTAMINATION — click an action to change it"
-	title.add_theme_font_size_override("font_size", 18)
-	v.add_child(title)
-	var hint := Label.new()
-	hint.text = "Wash: metal/plastic come out clean, porous items only partly. Quarantine: lead locker, decays over days. Discard: gone."
+	v.add_child(UI.label("DECONTAMINATION", 22, UI.AMBER))
+	var hint := UI.label("Pick what happens to each item, then run the cycle.  WASH: metal and plastic come out clean, porous items only partly.  QUARANTINE: lead locker, decays over a few days.  DISCARD: gone for good.", 13, UI.DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)
+	v.add_child(HSeparator.new())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(scroll)
 	_rows = VBoxContainer.new()
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rows.add_theme_constant_override("separation", 2)
 	scroll.add_child(_rows)
-	_cost = Label.new()
-	v.add_child(_cost)
-	var buttons := HBoxContainer.new()
-	v.add_child(buttons)
-	buttons.add_child(UI.make_button("Run decon cycle", Callable(self, "_confirm")))
-	buttons.add_child(UI.make_button("Cancel", Callable(self, "hide")))
+	v.add_child(HSeparator.new())
+
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 12)
+	v.add_child(foot)
+	var water := VBoxContainer.new()
+	water.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(water)
+	_cost = UI.label("", 14)
+	water.add_child(_cost)
+	_tank_bar = UI.bar(Color(0.40, 0.70, 0.95), 8)
+	water.add_child(_tank_bar)
+	var cancel := UI.make_button("CANCEL", Callable(self, "hide"))
+	cancel.custom_minimum_size = Vector2(110, 40)
+	foot.add_child(cancel)
+	var run := UI.make_button("RUN DECON CYCLE", Callable(self, "_confirm"))
+	run.custom_minimum_size = Vector2(190, 40)
+	run.add_theme_stylebox_override("normal", UI.box(Color(0.20, 0.30, 0.20), UI.GREEN, 1, 3, 6))
+	foot.add_child(run)
 	visible = false
 
 
@@ -49,28 +68,46 @@ func _rebuild() -> void:
 	for ch in _rows.get_children():
 		ch.queue_free()
 	if _plan.is_empty():
-		var l := Label.new()
-		l.text = "Nothing carried. The cycle will just shower you."
-		_rows.add_child(l)
+		_rows.add_child(UI.label("Nothing carried — the cycle will just shower you.", 14, UI.DIM))
 	for i in _plan.size():
 		var it: Dictionary = _plan[i][0]
-		var hb := HBoxContainer.new()
-		_rows.add_child(hb)
-		var l := Label.new()
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var current: String = _plan[i][1]
 		var c := float(it["contam"])
-		l.text = "%s  — %s (%d%%)%s" % [Game.item_name(it), Game.contam_label(c), int(c * 100.0), "  porous" if Game.is_porous(it) else ""]
-		hb.add_child(l)
-		var b := UI.make_button(String(_plan[i][1]).to_upper(), Callable(self, "_cycle").bind(i))
-		b.custom_minimum_size = Vector2(130, 0)
-		hb.add_child(b)
-	_cost.text = "Water needed: %.0f L (shower %.0f + %.0f per wash)   ·   Tank: %.0f L" % [
-		Game.decon_water_cost(_plan), Game.SHOWER_WATER, Game.WASH_WATER_PER_ITEM, Game.water]
+		var state := Game.contam_label(c)
+
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel", UI.row_style(i % 2 == 0))
+		_rows.add_child(panel)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		panel.add_child(hb)
+
+		var name_box := VBoxContainer.new()
+		name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_box.add_theme_constant_override("separation", 1)
+		hb.add_child(name_box)
+		name_box.add_child(UI.label(Game.item_name(it), 14))
+		var tag_col := UI.GREEN if state == "clean" else (UI.RED if state == "HOT" else UI.YELLOW)
+		name_box.add_child(UI.label("%s · %d%%%s" % [state.to_upper(), int(c * 100.0), " · porous" if Game.is_porous(it) else ""], 12, tag_col))
+
+		for a in ACTIONS:
+			var b := UI.small_button(String(a).to_upper(), Callable(self, "_set_action").bind(i, a), 84 if a != "quarantine" else 104)
+			if a == current:
+				var col: Color = ACTION_COLORS[a]
+				b.add_theme_stylebox_override("normal", UI.box(Color(col.r, col.g, col.b, 0.25), col, 1, 3, 4))
+				b.add_theme_color_override("font_color", col)
+			hb.add_child(b)
+
+	var cost := Game.decon_water_cost(_plan)
+	var enough: bool = Game.water >= cost
+	_cost.text = "Water: %.0f L needed (shower %.0f + %.0f per wash)   ·   tank %.0f L" % [cost, Game.SHOWER_WATER, Game.WASH_WATER_PER_ITEM, Game.water]
+	_cost.add_theme_color_override("font_color", UI.TEXT if enough else UI.RED)
+	_tank_bar.max_value = 100.0
+	_tank_bar.value = Game.water
 
 
-func _cycle(i: int) -> void:
-	var idx := ACTIONS.find(_plan[i][1])
-	_plan[i][1] = ACTIONS[(idx + 1) % ACTIONS.size()]
+func _set_action(i: int, a: String) -> void:
+	_plan[i][1] = a
 	_rebuild()
 
 
