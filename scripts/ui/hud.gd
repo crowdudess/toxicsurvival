@@ -326,7 +326,7 @@ func _process(_delta: float) -> void:
 		UI.set_bar_color(_filter_bar, UI.level_color(f))
 		var drain: float = Game.filter_drain_per_sec
 		var secs := f / drain if drain > 0.0 else 0.0
-		var spares := Game.count_in(Game.inventory, "mask_filter")
+		var spares := Game.spare_filters(Game.inventory)
 		if f <= 0.0:
 			_filter_time.text = "SPENT"
 			_filter_note.text = "Breathing raw fallout — press F to fit a spare (%d)" % spares
@@ -335,7 +335,8 @@ func _process(_delta: float) -> void:
 			_filter_note.text = "Mask open while swapping filter"
 		else:
 			_filter_time.text = "%d:%02d" % [int(secs) / 60, int(secs) % 60]
-			_filter_note.text = "%d%% · at this pace · %d spare%s" % [int(f * 100.0), spares, "" if spares == 1 else "s"]
+			_filter_note.text = "%s %d%% · %s · %d spare%s" % [Game.filter_name, int(f * 100.0),
+				"indoors, calmer air" if Game.indoors else "at this pace", spares, "" if spares == 1 else "s"]
 		_filter_time.add_theme_color_override("font_color", UI.level_color(f))
 
 	# Vitals

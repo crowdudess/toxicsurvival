@@ -16,7 +16,10 @@ const TIME_SCALE := 24.0            # game seconds per real second: 1 game day =
 
 # --- Expedition / exposure
 const CARRY_CAPACITY := 20.0        # kg (body + starter backpack)
-const FILTER_LIFE_SEC := 600.0      # real seconds one mask filter lasts at dust 1.0 while walking
+const FILTER_LIFE_SEC := 600.0      # real seconds a standard filter lasts at dust 1.0 while walking
+const OUTDOOR_DUST := 0.5           # open-air baseline (≈ 20 min per standard filter walking)
+const INDOOR_DUST_FACTOR := 0.4     # inside a building the air is calmer...
+const INDOOR_RAD_FACTOR := 0.6      # ...and the walls shield some radiation
 const INHALED_FRACTION := 0.65      # share of surface dose that a working mask blocks
 const BACKGROUND_RAD := 1.5         # mSv per game hour on the open surface
 const RAW_AIR_DAMAGE := 0.03        # health per real second per dust point without a working mask
@@ -43,6 +46,9 @@ var thirst: float
 var dose: float                     # lifetime mSv
 var dose_rate: float                # current mSv per game hour
 var mask_filter: float              # 0..1 of the filter currently in the mask
+var filter_life: float              # life multiplier of the fitted filter type
+var filter_name: String
+var indoors: bool                   # set by main.gd every frame on the surface
 var filter_drain_per_sec: float
 var player_dirty: bool              # body/clothes carry fallout until showered
 var inventory: Array
@@ -84,6 +90,9 @@ func reset() -> void:
 	dose = 0.0
 	dose_rate = 0.0
 	mask_filter = 1.0
+	filter_life = 1.0
+	filter_name = "Mask filter"
+	indoors = false
 	filter_drain_per_sec = 0.0
 	player_dirty = false
 	inventory = [make_item("crowbar"), make_item("pistol"), make_item("mask_filter"), make_item("ration"), make_item("water_bottle")]
@@ -232,7 +241,7 @@ func needed_ids() -> Array:
 	if water < 30.0:
 		need.append("water_bottle")
 		need.append("water_jug")
-	if count_in(inventory, "mask_filter") + count_in(locker, "mask_filter") < 2:
+	if spare_filters(inventory) + spare_filters(locker) < 2:
 		need.append("mask_filter")
 	return need
 
@@ -436,7 +445,7 @@ func _check_death() -> void:
 func surface_conditions(pos: Vector3) -> Vector2:
 	## Returns Vector2(rad mSv/h, dust multiplier) at a surface position.
 	var rad := BACKGROUND_RAD
-	var dust := 1.0
+	var dust := OUTDOOR_DUST
 	for z in hazard_zones:
 		var zp: Vector3 = z["pos"]
 		var r: float = z["r"]
@@ -453,7 +462,7 @@ func surface_tick(delta: float, rad: float, dust: float, exertion: float, mask_o
 	var protected := mask_filter > 0.0 and not mask_open
 	filter_drain_per_sec = 0.0
 	if protected:
-		filter_drain_per_sec = dust * exertion / FILTER_LIFE_SEC
+		filter_drain_per_sec = dust * exertion / (FILTER_LIFE_SEC * filter_life)
 		mask_filter = maxf(mask_filter - filter_drain_per_sec * delta, 0.0)
 	_warn("filter25", mask_filter <= 0.25, "Mask filter at 25%. Think about turning back.")
 	_warn("filter0", mask_filter <= 0.0, "FILTER SPENT. You're breathing raw fallout. Swap filters (F) or get below.")
@@ -483,13 +492,34 @@ func bunker_tick(delta: float, in_clean_area: bool) -> void:
 
 # ---------------------------------------------------------------- bunker actions
 
-func swap_filter() -> void:
-	var f := take_from(inventory, "mask_filter")
-	if f.is_empty():
+func spare_filters(arr: Array) -> int:
+	var n := 0
+	for it in arr:
+		if String(info(it)["kind"]) == "mask_filter":
+			n += 1
+	return n
+
+## Best (longest-lasting) spare filter carried, or {}.
+func best_spare_filter() -> Dictionary:
+	var best: Dictionary = {}
+	for it in inventory:
+		if String(info(it)["kind"]) == "mask_filter":
+			if best.is_empty() or float(info(it)["life"]) > float(info(best)["life"]):
+				best = it
+	return best
+
+## Fits `item` (or the best spare if empty). The old filter is thrown away.
+func swap_filter(item: Dictionary = {}) -> void:
+	if item.is_empty() or index_of_same(inventory, item) < 0:
+		item = best_spare_filter()
+	if item.is_empty():
 		say("No spare mask filter.")
 		return
+	inventory.remove_at(index_of_same(inventory, item))
 	mask_filter = 1.0
-	say("New filter seated. Breathing easier.")
+	filter_life = float(info(item)["life"])
+	filter_name = item_name(item)
+	say("%s seated. Breathing easier." % filter_name)
 	inventory_changed.emit()
 
 func refuel_or_service() -> void:

@@ -7,7 +7,10 @@ const ITEMS := {
 	"water_bottle":  {"name": "Water bottle (1 L)",   "weight": 1.0,  "porous": false, "kind": "water", "litres": 1.0},
 	"water_jug":     {"name": "Water jug (10 L)",     "weight": 10.5, "porous": false, "kind": "water", "litres": 10.0},
 	"fuel_can":      {"name": "Fuel can (5 L)",       "weight": 5.0,  "porous": false, "kind": "fuel"},
-	"mask_filter":   {"name": "Mask filter",          "weight": 0.3,  "porous": true,  "kind": "mask_filter"},
+	# Mask filters: "life" multiplies FILTER_LIFE_SEC (standard = 1.0)
+	"improvised_filter": {"name": "Improvised filter (cloth + charcoal)", "weight": 0.2, "porous": true, "kind": "mask_filter", "life": 0.4},
+	"mask_filter":   {"name": "Mask filter",          "weight": 0.3,  "porous": true,  "kind": "mask_filter", "life": 1.0},
+	"military_filter": {"name": "Military NBC filter", "weight": 0.35, "porous": true, "kind": "mask_filter", "life": 2.0},
 	"air_cartridge": {"name": "HEPA cartridge",       "weight": 2.0,  "porous": true,  "kind": "air_cartridge"},
 	"spark_plug":    {"name": "Spark plug",           "weight": 0.1,  "porous": false, "kind": "part"},
 	"circuit_board": {"name": "Circuit board",        "weight": 0.3,  "porous": false, "kind": "part"},
@@ -25,11 +28,11 @@ const ITEMS := {
 
 ## [item_id, weight] pairs per building type.
 const LOOT_TABLES := {
-	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1]],
-	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["ammo_box", 1]],
-	"clinic":     [["bandage", 4], ["mask_filter", 3], ["air_cartridge", 1], ["water_bottle", 2]],
-	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1]],
-	"ghoul":      [["cloth", 3], ["ration", 1], ["mask_filter", 1], ["ammo_box", 1], ["bandage", 1]],
+	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1], ["improvised_filter", 2]],
+	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["improvised_filter", 1], ["ammo_box", 1]],
+	"clinic":     [["bandage", 4], ["mask_filter", 3], ["military_filter", 1], ["air_cartridge", 1], ["water_bottle", 2]],
+	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1], ["military_filter", 1]],
+	"ghoul":      [["cloth", 3], ["ration", 1], ["improvised_filter", 1], ["ammo_box", 1], ["bandage", 1]],
 }
 
 const CONTAINER_NAMES := {

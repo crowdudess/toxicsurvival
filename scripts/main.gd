@@ -235,7 +235,10 @@ func _update_exposure(delta: float) -> void:
 		return
 	if Game.zone == "surface":
 		var c := Game.surface_conditions(player.global_position)
-		Game.surface_tick(delta, c.x + _ghoul_rad(player.global_position), c.y, player.exertion(), player.mask_open)
+		Game.indoors = _is_indoors()
+		var rad := c.x * (Game.INDOOR_RAD_FACTOR if Game.indoors else 1.0) + _ghoul_rad(player.global_position)
+		var dust := c.y * (Game.INDOOR_DUST_FACTOR if Game.indoors else 1.0)
+		Game.surface_tick(delta, rad, dust, player.exertion(), player.mask_open)
 	else:
 		Game.bunker_tick(delta, _bunker_local_x() > WorldBuilder.DECON_DOOR_X)
 
@@ -459,6 +462,15 @@ func _on_ghoul_died(g: Node3D) -> void:
 	it.global_position = g.global_position + Vector3(0, 0.3, 0)
 
 
+func _is_indoors() -> bool:
+	var p := Vector2(player.global_position.x, player.global_position.z)
+	for b in builder.roofed:
+		var rect: Rect2 = b["rect"]
+		if rect.has_point(p):
+			return true
+	return false
+
+
 func _apply_post() -> void:
 	_post.set_shader_parameter("brightness", _brightness)
 	_post.set_shader_parameter("strength", 1.0 if _filter_on else 0.0)
@@ -529,7 +541,7 @@ func _interact() -> void:
 # ---------------------------------------------------------------- actions (called by interactables / UI)
 
 func go_surface() -> void:
-	if Game.mask_filter <= 0.0 and Game.count_in(Game.inventory, "mask_filter") == 0:
+	if Game.mask_filter <= 0.0 and Game.spare_filters(Game.inventory) == 0:
 		Game.say("WARNING: no usable mask filter. Going up without one is suicide.")
 	player.start_action("Climbing the stairs", 2.0, Callable(self, "_climb_out"))
 

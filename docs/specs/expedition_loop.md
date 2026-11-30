@@ -13,17 +13,27 @@
 
 ## 2. The filter clock
 
-`filter drain per real second = dust × exertion ÷ 600`
+`filter drain per real second = dust × exertion ÷ (600 × filter life)`
 
 | Factor | Values |
 |---|---|
-| One mask filter | **10 real minutes** at dust 1.0, walking |
-| Dust | 1.0 open surface; up to +1.5 (clinic zone), +2.5 (industrial hot zone), +1.0 (open hot spot); smooth falloff to the zone edge |
+| Dust | **0.5 open air** (baseline); hazard zones add up to +1.5 (clinic), +2.5 (industrial), +1.0 (open hot spot), smooth falloff to the edge |
+| Indoors (any roofed building) | dust × 0.4, radiation × 0.6 |
 | Exertion | 0.7 idle · 1.0 walking · 2.0 sprinting · +0.5 if Heavy/Overloaded |
-| Swap a filter | `F`, 3 s, mask open during the swap (full exposure); moving cancels it |
-| No filter / mask open | Full dose rate **and** 0.03 health/s per dust point (≈ 1.8 HP/min in normal air, ~5 HP/min in the hot zone) |
+| Filter types | improvised ×0.4 (common: houses, garages, ghouls) · standard ×1.0 · **military ×2.0** (rare: clinic, industrial) |
+| Swap a filter | `F` fits the best spare (or press "Fit" on a specific one), 3 s, mask open during the swap; moving cancels it; the old filter is discarded |
+| No filter / mask open | Full dose rate **and** 0.03 health/s per dust point |
 
-**Design intent:** a starter kit (mask + 1 spare) gives ~20 minutes of calm walking, ~10 if you sprint everywhere. The HUD shows "~m:ss at this pace" so players learn the exertion trade-off by watching it change.
+Resulting filter life, walking:
+
+| Where | Improvised | Standard | Military |
+|---|---|---|---|
+| Open air | 8 min | **20 min** | 40 min |
+| Indoors | 20 min | 50 min | 100 min |
+| Clinic zone core | 2 min | 5 min | 10 min |
+| Industrial core | 1.3 min | 3.3 min | 6.7 min |
+
+**Why this scales to a bigger map:** open travel is cheap enough to cross distance, buildings are breathing stops, and the cost is concentrated in the dangerous zones, which is where the good loot is. Going further means better filters (progression), not a bigger number on every filter. Planned for later: wind direction and weather changing the open-air dust (GDD §8.4), sealed safehouses where you can take the mask off, and vehicles.
 
 ## 3. Radiation (Dose)
 

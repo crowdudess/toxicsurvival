@@ -38,11 +38,11 @@ func cancel_action(reason := "") -> void:
 		Game.say(reason)
 
 
-func try_swap_filter() -> void:
-	if Game.count_in(Game.inventory, "mask_filter") == 0:
+func try_swap_filter(item: Dictionary = {}) -> void:
+	if Game.spare_filters(Game.inventory) == 0:
 		Game.say("No spare mask filter.")
 		return
-	if start_action("Swapping mask filter", 3.0, Callable(Game, "swap_filter")):
+	if start_action("Swapping mask filter", 3.0, Callable(Game, "swap_filter").bind(item)):
 		mask_open = true
 		if Game.zone == "surface":
 			Game.say("Unscrewing the filter... hold your breath.")

@@ -252,7 +252,7 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 		"med":
 			return UI.small_button("Use", Callable(self, "_timed").bind("Dressing the wound", 3.0, Callable(Game, "consume_item").bind(item)))
 		"mask_filter":
-			return UI.small_button("Fit", Callable(main.player, "try_swap_filter"))
+			return UI.small_button("Fit", Callable(main.player, "try_swap_filter").bind(item))
 		"ammo":
 			if Game.equipped == "pistol" and Game.weapon_ready():
 				return UI.small_button("Reload", Callable(self, "_timed").bind("Reloading", 1.8, Callable(Game, "reload_pistol")), 66)
