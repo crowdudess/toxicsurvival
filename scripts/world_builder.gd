@@ -1,24 +1,52 @@
 extends RefCounted
 ## Builds the Phase 0 grey-box world entirely from code — no imported art yet.
-## Low walls (1.4–1.6 m) act as a permanent "cutaway" so the iso camera never loses the player.
+##
+## Readability rules for the fixed isometric camera (it looks from +x/+z toward -x/-z):
+## - Surface buildings have full-height walls and a roof. Their "near" parts (roof + south/east
+##   upper walls) hide while the player is inside; everything above 1.2 m hides while the player
+##   stands behind the building. See `roofed` and main.gd `_update_roofs()`.
+## - The underground bunker is always shown cut away: tall north/west walls, low south/east walls,
+##   low interior walls.
 
 const Interactable = preload("res://scripts/interactable.gd")
 const DB = preload("res://scripts/item_db.gd")
 
 const BUNKER_ORIGIN := Vector3(-300, 0, 0)
 const WORLD_HALF := 60.0
+const LOW_WALL := 1.2
 
-const C_CONCRETE := Color(0.42, 0.40, 0.36)
-const C_BUNKER_FLOOR := Color(0.24, 0.23, 0.21)
-const C_GROUND := Color(0.30, 0.29, 0.26)
-const C_ROAD := Color(0.17, 0.17, 0.17)
-const C_BRICK := Color(0.40, 0.30, 0.26)
-const C_HAZARD_YELLOW := Color(0.85, 0.70, 0.15)
-const C_WOOD := Color(0.36, 0.27, 0.18)
-const C_METAL := Color(0.33, 0.36, 0.35)
+# Bunker layout (x relative to BUNKER_ORIGIN): entry -14..-9 | decon -9..-4 | living -4..4 | machines 4..12
+const BUNKER_MIN_X := -14.0
+const BUNKER_MAX_X := 12.0
+const DECON_DOOR_X := -4.0
+const ENTRY_SPAWN := Vector3(-11.3, 0.1, 0)
+
+# Surface blockhouse (the bunker's above-ground entrance) and its stairwell
+const BLOCKHOUSE_CENTRE := Vector3(0, 0, -6)
+const BLOCKHOUSE_W := 14.0
+const BLOCKHOUSE_D := 12.0
+const BLOCKHOUSE_H := 3.4
+const BLAST_DOOR_W := 3.0
+const BLAST_DOOR_H := 2.8
+const STAIRWELL := Rect2(-1.25, -10.5, 2.5, 4.5)     # x, z, width, depth — stairs descend toward -z
+const STAIR_STEPS := 9
+const STAIR_RISE := 0.33
+const STAIR_RUN := 0.5
+const STAIRS_TOP := Vector3(0, 0.1, -5.4)
+const STAIRS_BOTTOM := Vector3(0, -2.85, -10.1)
+
+const C_CONCRETE := Color(0.55, 0.53, 0.49)
+const C_BUNKER_FLOOR := Color(0.34, 0.33, 0.30)
+const C_GROUND := Color(0.40, 0.38, 0.33)
+const C_ROAD := Color(0.24, 0.24, 0.24)
+const C_BRICK := Color(0.52, 0.38, 0.32)
+const C_HAZARD_YELLOW := Color(0.92, 0.76, 0.18)
+const C_WOOD := Color(0.48, 0.36, 0.24)
+const C_METAL := Color(0.45, 0.48, 0.47)
 
 var root: Node3D
 var rng := RandomNumberGenerator.new()
+var roofed: Array = []            # {rect: Rect2, near: Node3D, far: Node3D}
 var _mats := {}
 var _blocked: Array = []          # Rect2 areas kept free of random scatter
 
@@ -112,9 +140,12 @@ func invisible_wall(pos: Vector3, size: Vector3) -> void:
 	root.add_child(body)
 
 
-## Four walls around `centre` with door gaps on the listed sides ("north" = -z, "south" = +z, "west" = -x, "east" = +x).
-func walls(centre: Vector3, w: float, d: float, h: float, color: Color, doors: Array, door_w := 1.8, t := 0.3) -> void:
-	for side in ["north", "south", "west", "east"]:
+## Walls around `centre` with full-height door gaps on the listed sides
+## ("north" = -z, "south" = +z, "west" = -x, "east" = +x). `y0` raises the wall band.
+func walls(centre: Vector3, w: float, d: float, h: float, color: Color, doors: Array, door_w := 1.8,
+		t := 0.3, y0 := 0.0, collide := true, parent: Node = null,
+		sides: Array = ["north", "south", "west", "east"]) -> void:
+	for side in sides:
 		var along_x: bool = side == "north" or side == "south"
 		var length := w if along_x else d
 		var fixed := 0.0
@@ -131,9 +162,45 @@ func walls(centre: Vector3, w: float, d: float, h: float, color: Color, doors: A
 		for s in segs:
 			var off: float = s[0]
 			var seg_len: float = s[1]
-			var pos := centre + (Vector3(off, 0, fixed) if along_x else Vector3(fixed, 0, off))
+			var pos := centre + (Vector3(off, y0, fixed) if along_x else Vector3(fixed, y0, off))
 			var size := Vector3(seg_len, h, t) if along_x else Vector3(t, h, seg_len)
-			box(pos, size, color)
+			box(pos, size, color, collide, parent)
+
+
+## Full-height building with a roof. Lower 1.2 m always visible (and solid); the rest hides
+## depending on where the player is (main.gd `_update_roofs`).
+func roofed_building(centre: Vector3, w: float, d: float, h: float, color: Color, door_side: String,
+		door_w := 1.8, door_h := 2.3) -> void:
+	var near := Node3D.new()
+	var far := Node3D.new()
+	root.add_child(near)
+	root.add_child(far)
+	var near_sides := ["south", "east"]
+	var far_sides := ["north", "west"]
+	walls(centre, w, d, LOW_WALL, color, [door_side], door_w)
+	walls(centre, w, d, h - LOW_WALL, color, [door_side], door_w, 0.3, LOW_WALL, false, near, near_sides)
+	walls(centre, w, d, h - LOW_WALL, color, [door_side], door_w, 0.3, LOW_WALL, false, far, far_sides)
+	# Lintel above the door
+	var lp := centre
+	var ls := Vector3.ZERO
+	match door_side:
+		"south":
+			lp += Vector3(0, door_h, d / 2.0)
+			ls = Vector3(door_w, h - door_h, 0.3)
+		"north":
+			lp += Vector3(0, door_h, -d / 2.0)
+			ls = Vector3(door_w, h - door_h, 0.3)
+		"east":
+			lp += Vector3(w / 2.0, door_h, 0)
+			ls = Vector3(0.3, h - door_h, door_w)
+		"west":
+			lp += Vector3(-w / 2.0, door_h, 0)
+			ls = Vector3(0.3, h - door_h, door_w)
+	if ls != Vector3.ZERO:
+		box(lp, ls, color, false, near if door_side in near_sides else far)
+	# Roof slab
+	box(centre + Vector3(0, h, 0), Vector3(w + 0.4, 0.3, d + 0.4), color.darkened(0.35), false, near)
+	roofed.append({"rect": Rect2(centre.x - w / 2.0, centre.z - d / 2.0, w, d), "near": near, "far": far})
 
 
 func omni(pos: Vector3, color: Color, energy: float, light_range: float) -> OmniLight3D:
@@ -142,20 +209,25 @@ func omni(pos: Vector3, color: Color, energy: float, light_range: float) -> Omni
 	l.light_color = color
 	l.light_energy = energy
 	l.omni_range = light_range
+	l.omni_attenuation = 0.7
 	root.add_child(l)
 	return l
 
 
-func interactable(pos: Vector3, label: String, action: Callable, size: Vector3, color: Color, label_func := Callable(), emission := 0.0) -> Interactable:
-	box(pos, size, color, true, null, emission)
+func trigger(pos: Vector3, label: String, action: Callable, radius: float, label_func := Callable()) -> Interactable:
 	var it := Interactable.new()
-	it.position = pos + Vector3(0, 0.5, 0)
+	it.position = pos
 	it.label = label
 	it.action = action
 	it.label_func = label_func
-	it.radius = maxf(size.x, size.z) / 2.0 + 1.3
+	it.radius = radius
 	root.add_child(it)
 	return it
+
+
+func interactable(pos: Vector3, label: String, action: Callable, size: Vector3, color: Color, label_func := Callable(), emission := 0.0) -> Interactable:
+	box(pos, size, color, true, null, emission)
+	return trigger(pos + Vector3(0, 0.5, 0), label, action, maxf(size.x, size.z) / 2.0 + 1.3, label_func)
 
 
 func container(pos: Vector3, cname: String, items: Array, size: Vector3, color: Color) -> Interactable:
@@ -166,61 +238,92 @@ func container(pos: Vector3, cname: String, items: Array, size: Vector3, color: 
 	return it
 
 
-# ---------------------------------------------------------------- bunker
+# ---------------------------------------------------------------- bunker (underground)
 
-## Returns {"lights": Array[OmniLight3D], "emergency": OmniLight3D}.
+## Returns {"lights": Array, "emergency": OmniLight3D, "decon_door": Node3D, "decon_light": OmniLight3D,
+##          "shower": CPUParticles3D}.
 func build_bunker(main: Node) -> Dictionary:
 	var o := BUNKER_ORIGIN
+	var cx := (BUNKER_MIN_X + BUNKER_MAX_X) / 2.0
+	var w := BUNKER_MAX_X - BUNKER_MIN_X
 	# Floor (top at y = 0) and room tints
-	box(o + Vector3(0, -0.2, 0), Vector3(26, 0.2, 12), C_BUNKER_FLOOR)
-	box(o + Vector3(-8, -0.19, 0), Vector3(7.7, 0.2, 9.7), Color(0.30, 0.29, 0.20), false)   # airlock
-	box(o + Vector3(8, -0.19, 0), Vector3(7.7, 0.2, 9.7), Color(0.22, 0.24, 0.24), false)    # machine room
-	walls(o, 24, 10, 1.4, C_CONCRETE, [])
-	# Internal walls with doorways at z in [-1, 1]
-	for x in [-4.0, 4.0]:
+	box(o + Vector3(cx, -0.2, 0), Vector3(w + 2, 0.2, 12), C_BUNKER_FLOOR)
+	box(o + Vector3(-11.5, -0.19, 0), Vector3(4.7, 0.2, 9.7), Color(0.42, 0.40, 0.28), false)   # entry
+	box(o + Vector3(-6.5, -0.19, 0), Vector3(4.7, 0.2, 9.7), Color(0.62, 0.68, 0.70), false)    # decon tiles
+	box(o + Vector3(8, -0.19, 0), Vector3(7.7, 0.2, 9.7), Color(0.32, 0.35, 0.35), false)       # machine room
+	# Outer walls: tall at the back (north/west), low at the front (south/east) — permanent cutaway
+	walls(o + Vector3(cx, 0, 0), w, 10, 2.6, C_CONCRETE, [], 1.8, 0.3, 0.0, true, null, ["north", "west"])
+	walls(o + Vector3(cx, 0, 0), w, 10, LOW_WALL, C_CONCRETE, [], 1.8, 0.3, 0.0, true, null, ["south", "east"])
+	# Interior walls (low) with doorways at z in [-1, 1]
+	for x in [-9.0, DECON_DOOR_X, 4.0]:
 		box(o + Vector3(x, 0, -3), Vector3(0.3, 1.4, 4), C_CONCRETE)
 		box(o + Vector3(x, 0, 3), Vector3(0.3, 1.4, 4), C_CONCRETE)
-	# Hazard stripes on the airlock threshold
-	box(o + Vector3(-4.0, 0.0, 0), Vector3(0.6, 0.03, 2.0), C_HAZARD_YELLOW, false)
+	box(o + Vector3(-9.0, 0.0, 0), Vector3(0.6, 0.03, 2.0), C_HAZARD_YELLOW, false)
 
-	# --- Airlock / decon (dirty side)
-	# Stairs up toward the blast door (climbing is a timed action, E)
+	# --- Entry room (dirty): stairs up, quarantine locker, suit rack
 	for i in 4:
-		box(o + Vector3(-10.2 - i * 0.4, 0, 0), Vector3(0.4, 0.3 * (i + 1), 1.8), C_CONCRETE.darkened(0.05 * i))
-	box(o + Vector3(-10.0, 0.01, 0), Vector3(0.15, 0.02, 1.8), C_HAZARD_YELLOW, false)
-	var up := Interactable.new()
-	up.position = o + Vector3(-10.6, 0.5, 0)
-	up.label = "Stairs up to the blast door"
-	up.action = Callable(main, "go_surface")
-	up.radius = 1.9
-	root.add_child(up)
-	interactable(o + Vector3(-8, 0, -4.2), "Decontamination station", Callable(main, "open_decon"), Vector3(2.0, 2.0, 0.9), Color(0.55, 0.70, 0.78))
-	container(o + Vector3(-8, 0, 4.2), "Quarantine locker (lead-lined)", Game.quarantine, Vector3(1.6, 1.8, 0.8), Color(0.30, 0.32, 0.38))
-	box(o + Vector3(-10.5, 0, -4.3), Vector3(1.0, 1.7, 0.4), Color(0.45, 0.42, 0.30))         # dirty-suit rack
+		box(o + Vector3(-12.2 - i * 0.4, 0, 0), Vector3(0.4, 0.3 * (i + 1), 1.8), C_CONCRETE.darkened(0.05 * i))
+	box(o + Vector3(-12.0, 0.01, 0), Vector3(0.15, 0.02, 1.8), C_HAZARD_YELLOW, false)
+	trigger(o + Vector3(-12.6, 0.5, 0), "Stairs up to the blockhouse", Callable(main, "go_surface"), 1.9)
+	container(o + Vector3(-11.5, 0, 4.2), "Quarantine locker (lead-lined)", Game.quarantine, Vector3(1.6, 1.8, 0.8), Color(0.36, 0.38, 0.45))
+	box(o + Vector3(-12.6, 0, -4.3), Vector3(1.2, 1.7, 0.4), Color(0.55, 0.50, 0.32))          # dirty-suit rack
 
-	# --- Living area (clean side)
+	# --- Decontamination chamber: shower station, drain, automatic door to the living area
+	interactable(o + Vector3(-6.5, 0, -4.2), "Decontamination shower", Callable(main, "open_decon"), Vector3(2.4, 2.2, 0.8), Color(0.60, 0.78, 0.86))
+	box(o + Vector3(-6.5, 0.01, 0), Vector3(1.2, 0.02, 1.2), Color(0.25, 0.27, 0.28), false)   # drain grate
+	for z in [-2.5, 2.5]:
+		box(o + Vector3(-6.5, 2.2, z), Vector3(0.3, 0.1, 0.3), C_METAL, false)                  # shower heads
+	var door := box(o + Vector3(DECON_DOOR_X, 0, 0), Vector3(0.16, 1.4, 2.0), C_HAZARD_YELLOW)
+	for dz in [-0.6, 0.0, 0.6]:
+		box(Vector3(0, -0.7, dz), Vector3(0.18, 1.4, 0.18), Color(0.12, 0.12, 0.12), false, door)
+	var shower := CPUParticles3D.new()
+	shower.amount = 160
+	shower.lifetime = 0.8
+	shower.emitting = false
+	shower.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	shower.emission_box_extents = Vector3(1.2, 0.1, 2.5)
+	shower.direction = Vector3(0, -1, 0)
+	shower.spread = 8.0
+	shower.initial_velocity_min = 2.0
+	shower.initial_velocity_max = 3.0
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.04, 0.12)
+	var dm := StandardMaterial3D.new()
+	dm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.albedo_color = Color(0.7, 0.9, 1.0, 0.7)
+	drop.material = dm
+	shower.mesh = drop
+	shower.position = o + Vector3(-6.5, 2.3, 0)
+	root.add_child(shower)
+
+	# --- Living area (clean)
 	interactable(o + Vector3(-2.2, 0, -4.2), "Pantry", Callable(Game, "use_pantry"), Vector3(2.2, 1.8, 0.8), C_WOOD, Callable(Game, "label_pantry"))
-	interactable(o + Vector3(2.4, 0, -3.4), "Bed  [sleep 8 h]", Callable(main, "sleep_in_bed"), Vector3(1.1, 0.5, 2.1), Color(0.35, 0.38, 0.30))
-	interactable(o + Vector3(0, 0, 4.5), "Status board", Callable(main, "open_board"), Vector3(2.2, 1.6, 0.2), Color(0.20, 0.55, 0.30), Callable(), 0.6)
-	container(o + Vector3(2.8, 0, 4.2), "Storage locker", Game.locker, Vector3(1.4, 1.8, 0.8), C_METAL)
+	interactable(o + Vector3(2.4, 0, -3.4), "Bed  [sleep 8 h]", Callable(main, "sleep_in_bed"), Vector3(1.1, 0.5, 2.1), Color(0.45, 0.50, 0.38))
+	interactable(o + Vector3(0, 0, 4.5), "Status board", Callable(main, "open_board"), Vector3(2.2, 1.2, 0.2), Color(0.25, 0.70, 0.40), Callable(), 0.8)
+	container(o + Vector3(2.8, 0, 4.2), "Storage locker", Game.locker, Vector3(1.4, 1.2, 0.8), C_METAL)
 	box(o + Vector3(-0.5, 0, -0.8), Vector3(1.4, 0.8, 0.9), C_WOOD)                            # table
 	box(o + Vector3(-1.6, 0, -0.8), Vector3(0.5, 0.5, 0.5), C_WOOD)                            # stool
-	box(o + Vector3(-3.0, 0, 3.6), Vector3(0.6, 0.9, 0.6), Color(0.25, 0.22, 0.20))            # radio set
+	box(o + Vector3(-3.0, 0, 3.6), Vector3(0.6, 0.9, 0.6), Color(0.32, 0.28, 0.25))            # radio set
 
 	# --- Machine room
-	interactable(o + Vector3(8, 0, -3.8), "Generator", Callable(Game, "refuel_or_service"), Vector3(2.2, 1.4, 1.2), Color(0.25, 0.33, 0.24), Callable(Game, "label_generator"))
-	interactable(o + Vector3(8, 0, 3.9), "Air filtration", Callable(Game, "replace_air_cartridge"), Vector3(1.6, 1.9, 0.9), Color(0.50, 0.52, 0.50), Callable(Game, "label_air"))
-	interactable(o + Vector3(11, 0, 0), "Water tank", Callable(Game, "use_water_tank"), Vector3(1.4, 2.2, 2.4), Color(0.30, 0.40, 0.50), Callable(Game, "label_water"))
-	box(o + Vector3(5.2, 0, -4.4), Vector3(1.0, 1.0, 0.6), Color(0.55, 0.18, 0.12))            # fuel drum
-	box(o + Vector3(10.5, 0, -4.3), Vector3(1.6, 1.2, 0.5), C_METAL)                            # breaker panel
+	interactable(o + Vector3(8, 0, -3.8), "Generator", Callable(Game, "refuel_or_service"), Vector3(2.2, 1.4, 1.2), Color(0.32, 0.42, 0.30), Callable(Game, "label_generator"))
+	interactable(o + Vector3(8, 0, 3.9), "Air filtration", Callable(Game, "replace_air_cartridge"), Vector3(1.6, 1.2, 0.9), Color(0.60, 0.62, 0.60), Callable(Game, "label_air"))
+	interactable(o + Vector3(11, 0, 0), "Water tank", Callable(Game, "use_water_tank"), Vector3(1.4, 1.2, 2.4), Color(0.36, 0.50, 0.62), Callable(Game, "label_water"))
+	box(o + Vector3(5.2, 0, -4.4), Vector3(1.0, 1.0, 0.6), Color(0.62, 0.22, 0.15))            # fuel drum
+	box(o + Vector3(10.5, 0, -4.4), Vector3(1.6, 1.2, 0.4), C_METAL)                            # breaker panel
 
 	var lights: Array = []
-	var amber := Color(1.0, 0.70, 0.40)
-	lights.append(omni(o + Vector3(-8, 2.6, 0), Color(0.85, 0.95, 1.0), 1.2, 8.0))
-	lights.append(omni(o + Vector3(0, 2.6, 0), amber, 1.6, 9.0))
-	lights.append(omni(o + Vector3(8, 2.6, 0), amber, 1.3, 9.0))
-	var emergency := omni(o + Vector3(0, 2.4, 0), Color(1.0, 0.1, 0.05), 0.0, 14.0)
-	return {"lights": lights, "emergency": emergency}
+	var amber := Color(1.0, 0.78, 0.52)
+	lights.append(omni(o + Vector3(-11.5, 2.6, 0), Color(0.95, 0.92, 0.85), 2.2, 8.0))
+	lights.append(omni(o + Vector3(-6.5, 2.6, 0), Color(0.85, 0.95, 1.0), 2.4, 8.0))
+	lights.append(omni(o + Vector3(-1.5, 2.6, -1), amber, 2.6, 10.0))
+	lights.append(omni(o + Vector3(2.0, 2.6, 1.5), amber, 2.0, 9.0))
+	lights.append(omni(o + Vector3(8, 2.6, 0), amber, 2.4, 10.0))
+	var emergency := omni(o + Vector3(0, 2.4, 0), Color(1.0, 0.1, 0.05), 0.0, 16.0)
+	var decon_light := omni(o + Vector3(DECON_DOOR_X - 0.6, 1.9, 0), Color(1, 0.2, 0.1), 1.5, 3.0)
+	return {"lights": lights, "emergency": emergency, "decon_door": door, "decon_light": decon_light, "shower": shower}
 
 
 # ---------------------------------------------------------------- surface
@@ -233,12 +336,10 @@ func build_surface(main: Node) -> Dictionary:
 		invisible_wall(Vector3(0, 2, s * (WORLD_HALF + 1)), Vector3(WORLD_HALF * 2 + 4, 6, 1))
 	# Roads
 	box(Vector3(0, -0.19, 5), Vector3(WORLD_HALF * 2, 0.2, 6), C_ROAD, false)
-	box(Vector3(-6, -0.19, 0), Vector3(6, 0.2, WORLD_HALF * 2), C_ROAD, false)
+	box(Vector3(-12, -0.19, 0), Vector3(6, 0.2, WORLD_HALF * 2), C_ROAD, false)
 
-	# Bunker entrance: blast door + stairwell + exhaust vent (the bunker's surface signature)
-	var door := _bunker_entrance(main)
-	cylinder(Vector3(2.6, 0, -4.0), 0.18, 1.8, C_METAL)
-	_blocked.append(Rect2(-8, -8, 16, 16))
+	var door := _blockhouse(main)
+	_blocked.append(Rect2(-10, -15, 20, 24))
 
 	# Hazard zones: (centre, radius, extra mSv/h at the core, extra dust)
 	hazard_zone(Vector3(35, 0, -25), 14.0, 12.0, 1.5)     # around the clinic
@@ -246,26 +347,16 @@ func build_surface(main: Node) -> Dictionary:
 	hazard_zone(Vector3(12, 0, 22), 5.0, 25.0, 1.0)       # a single hot spot in the open
 
 	# Buildings
-	building(Vector3(16, 0, -10), 8, 6, "house", "south")
-	building(Vector3(24, 0, 14), 7, 6, "house", "north")
-	building(Vector3(-20, 0, 16), 8, 7, "house", "north")
-	building(Vector3(-22, 0, -16), 10, 7, "garage", "south")
+	building(Vector3(18, 0, -12), 8, 6, "house", "south")
+	building(Vector3(24, 0, 16), 7, 6, "house", "north")
+	building(Vector3(-24, 0, 16), 8, 7, "house", "north")
+	building(Vector3(-26, 0, -18), 10, 7, "garage", "south")
 	building(Vector3(35, 0, -25), 10, 8, "clinic", "south")
 	building(Vector3(-38, 0, 35), 14, 10, "industrial", "north")
 	building(Vector3(40, 0, 35), 9, 7, "garage", "north")
 
 	_scatter()
 	return door
-
-
-## Stairwell cut into the ground: x in [-1.25, 1.25], z in [-6, -1.5]. Stairs descend toward -z.
-const STAIRWELL := Rect2(-1.25, -6.0, 2.5, 4.5)
-const STAIR_STEPS := 9
-const STAIR_RISE := 0.33
-const STAIR_RUN := 0.5
-const STAIRS_TOP := Vector3(0, 0.1, -1.0)       # just inside the door
-const STAIRS_BOTTOM := Vector3(0, -2.85, -5.6)  # landing in front of the tunnel
-const DOOR_OUTSIDE := Vector3(0, 0.1, 0.8)      # where you stand after climbing out
 
 
 func _ground_with_hole(hole: Rect2) -> void:
@@ -281,54 +372,63 @@ func _ground_with_hole(hole: Rect2) -> void:
 	box(Vector3((x1 + h) / 2.0, -0.2, (z0 + z1) / 2.0), Vector3(h - x1, 0.2, z1 - z0), C_GROUND)
 
 
-func _bunker_entrance(main: Node) -> Dictionary:
-	var floor_y := -STAIR_STEPS * STAIR_RISE          # ≈ -3.0
+## The bunker's above-ground entrance: a brutalist concrete blockhouse with a two-leaf blast door,
+## an entry hall and a stairwell going down.
+func _blockhouse(main: Node) -> Dictionary:
+	var c := BLOCKHOUSE_CENTRE
+	var front_z := c.z + BLOCKHOUSE_D / 2.0
+	roofed_building(c, BLOCKHOUSE_W, BLOCKHOUSE_D, BLOCKHOUSE_H, C_CONCRETE, "south", BLAST_DOOR_W, BLAST_DOOR_H)
+	# Hazard stripe over the door
+	box(Vector3(0, BLAST_DOOR_H + 0.15, front_z + 0.17), Vector3(BLAST_DOOR_W + 0.6, 0.25, 0.04), C_HAZARD_YELLOW, false, roofed[-1]["near"])
+
+	# Stairwell
+	var floor_y := -STAIR_STEPS * STAIR_RISE
 	var base_y := floor_y - 0.3
-	var wall_h := 1.0 - base_y                        # walls rise 1 m above ground as a parapet
+	var rail_h := 1.0 - base_y                       # railings rise 1 m above the hall floor
 	var zc := STAIRWELL.get_center().y
 	var depth := STAIRWELL.size.y
-	# Stairwell walls (sides + back) and landing
-	box(Vector3(-1.4, base_y, zc), Vector3(0.3, wall_h, depth + 0.3), C_CONCRETE)
-	box(Vector3(1.4, base_y, zc), Vector3(0.3, wall_h, depth + 0.3), C_CONCRETE)
-	box(Vector3(0, base_y, STAIRWELL.position.y - 0.15), Vector3(3.1, wall_h, 0.3), C_CONCRETE)
+	box(Vector3(-1.4, base_y, zc), Vector3(0.3, rail_h, depth + 0.3), C_CONCRETE.darkened(0.1))
+	box(Vector3(1.4, base_y, zc), Vector3(0.3, rail_h, depth + 0.3), C_CONCRETE.darkened(0.1))
+	box(Vector3(0, base_y, STAIRWELL.position.y - 0.15), Vector3(3.1, rail_h, 0.3), C_CONCRETE.darkened(0.1))
 	box(Vector3(0, base_y, zc), Vector3(2.5, 0.3, depth), C_BUNKER_FLOOR)
-	# Steps
 	for i in STAIR_STEPS:
 		var top := -(i + 1) * STAIR_RISE
 		var z := STAIRWELL.end.y - (i + 0.5) * STAIR_RUN
-		box(Vector3(0, base_y, z), Vector3(2.5, top - base_y, STAIR_RUN), C_CONCRETE.darkened(0.1 + i * 0.04))
-	# Tunnel mouth at the bottom + a dim glow leaking up the stairs
+		box(Vector3(0, base_y, z), Vector3(2.5, top - base_y, STAIR_RUN), C_CONCRETE.darkened(0.05 + i * 0.04))
 	box(Vector3(0, floor_y, STAIRWELL.position.y + 0.02), Vector3(1.4, 2.2, 0.05), Color(0.02, 0.02, 0.02), false)
-	omni(Vector3(0, floor_y + 1.4, STAIRWELL.position.y + 0.8), Color(1.0, 0.65, 0.35), 1.2, 4.5)
-
-	# Portal frame around the door
-	var door_z := STAIRWELL.end.y + 0.15
-	box(Vector3(-1.6, 0, door_z), Vector3(0.5, 3.0, 0.7), C_CONCRETE)
-	box(Vector3(1.6, 0, door_z), Vector3(0.5, 3.0, 0.7), C_CONCRETE)
-	box(Vector3(0, 2.6, door_z), Vector3(3.7, 0.5, 0.7), C_CONCRETE, false)
-	box(Vector3(0, 2.75, door_z + 0.36), Vector3(3.0, 0.2, 0.02), C_HAZARD_YELLOW, false)
-	# The doorway is always blocked physically: going down is a scripted walk (E), never a fall.
+	omni(Vector3(0, floor_y + 1.4, STAIRWELL.position.y + 0.8), Color(1.0, 0.72, 0.45), 1.8, 5.0)
+	box(Vector3(0, 0.01, STAIRWELL.end.y + 0.35), Vector3(2.5, 0.02, 0.5), C_HAZARD_YELLOW, false)
+	# You never fall in: the top of the stairs is blocked, going down is a scripted walk (E).
 	invisible_wall(Vector3(0, 1.5, STAIRWELL.end.y - 0.15), Vector3(2.5, 3.0, 0.2))
+	trigger(STAIRS_TOP + Vector3(0, 0.4, 0), "Stairs down to the bunker  [E descend]", Callable(main, "descend"), 1.5)
 
-	# Two door leaves on hinge pivots; main.gd swings them open with a tween
-	var steel := Color(0.24, 0.29, 0.22)
+	# Hall interior: lockers, bench, work lamp
+	box(Vector3(-5.6, 0, c.z - BLOCKHOUSE_D / 2.0 + 0.6), Vector3(2.2, 2.0, 0.6), C_METAL)
+	box(Vector3(-5.8, 0, c.z + 1.5), Vector3(0.6, 0.45, 2.4), C_WOOD)
+	box(Vector3(5.2, 0, c.z - BLOCKHOUSE_D / 2.0 + 0.6), Vector3(2.6, 1.0, 0.6), Color(0.40, 0.42, 0.36))
+	omni(Vector3(0, 2.8, c.z + 1.0), Color(1.0, 0.85, 0.65), 1.6, 9.0)
+
+	# Exterior: sandbags, exhaust stack, radio mast
+	for sx in [-1.0, 1.0]:
+		box(Vector3(sx * 3.2, 0, front_z + 1.0), Vector3(1.6, 0.5, 0.8), Color(0.50, 0.46, 0.34))
+		box(Vector3(sx * 3.2, 0.5, front_z + 1.0), Vector3(1.4, 0.4, 0.7), Color(0.46, 0.42, 0.31), false)
+	cylinder(Vector3(5.6, 0, c.z - 3.5), 0.3, BLOCKHOUSE_H + 1.8, C_METAL)
+	cylinder(Vector3(-8.5, 0, c.z - 4.5), 0.08, 7.0, C_METAL)
+
+	# Two blast door leaves on hinge pivots; main.gd swings them open with a tween
+	var steel := Color(0.32, 0.38, 0.30)
+	var half := BLAST_DOOR_W / 2.0
 	var left := Node3D.new()
-	left.position = Vector3(-1.25, 0, door_z)
+	left.position = Vector3(-half, 0, front_z)
 	root.add_child(left)
-	box(Vector3(0.625, 0, 0), Vector3(1.25, 2.6, 0.2), steel, true, left)
-	box(Vector3(0.625, 1.1, 0.11), Vector3(1.25, 0.18, 0.02), C_HAZARD_YELLOW, false, left)
+	box(Vector3(half / 2.0, 0, 0), Vector3(half, BLAST_DOOR_H, 0.25), steel, true, left)
+	box(Vector3(half / 2.0, 1.2, 0.13), Vector3(half, 0.2, 0.02), C_HAZARD_YELLOW, false, left)
 	var right := Node3D.new()
-	right.position = Vector3(1.25, 0, door_z)
+	right.position = Vector3(half, 0, front_z)
 	root.add_child(right)
-	box(Vector3(-0.625, 0, 0), Vector3(1.25, 2.6, 0.2), steel, true, right)
-	box(Vector3(-0.625, 1.1, 0.11), Vector3(1.25, 0.18, 0.02), C_HAZARD_YELLOW, false, right)
-
-	var it := Interactable.new()
-	it.position = Vector3(0, 0.5, door_z + 0.9)
-	it.action = Callable(main, "use_blast_door")
-	it.label_func = Callable(main, "label_blast_door")
-	it.radius = 2.0
-	root.add_child(it)
+	box(Vector3(-half / 2.0, 0, 0), Vector3(half, BLAST_DOOR_H, 0.25), steel, true, right)
+	box(Vector3(-half / 2.0, 1.2, 0.13), Vector3(half, 0.2, 0.02), C_HAZARD_YELLOW, false, right)
+	trigger(Vector3(0, 0.5, front_z), "", Callable(main, "use_blast_door"), 2.4, Callable(main, "label_blast_door"))
 	return {"door_left": left, "door_right": right}
 
 
@@ -339,7 +439,7 @@ func hazard_zone(centre: Vector3, r: float, rad: float, dust: float) -> void:
 	disc.bottom_radius = r
 	disc.height = 0.02
 	disc.radial_segments = 48
-	mesh_node(disc, mat(Color(0.45, 0.85, 0.30), 0.0, 0.10), centre + Vector3(0, 0.03, 0))
+	mesh_node(disc, mat(Color(0.45, 0.85, 0.30), 0.0, 0.12), centre + Vector3(0, 0.03, 0))
 
 	var p := CPUParticles3D.new()
 	p.amount = int(r * 14.0)
@@ -366,13 +466,18 @@ func hazard_zone(centre: Vector3, r: float, rad: float, dust: float) -> void:
 
 func building(centre: Vector3, w: float, d: float, kind: String, door: String) -> void:
 	_blocked.append(Rect2(centre.x - w / 2.0 - 2.0, centre.z - d / 2.0 - 2.0, w + 4.0, d + 4.0))
-	box(centre + Vector3(0, -0.17, 0), Vector3(w, 0.2, d), Color(0.36, 0.33, 0.30), false)
+	box(centre + Vector3(0, -0.17, 0), Vector3(w, 0.2, d), Color(0.46, 0.42, 0.38), false)
 	var wall_color := C_BRICK
+	var h := 2.8
 	if kind == "industrial":
-		wall_color = Color(0.38, 0.40, 0.42)
+		wall_color = Color(0.48, 0.50, 0.52)
+		h = 3.6
 	elif kind == "clinic":
-		wall_color = Color(0.62, 0.62, 0.58)
-	walls(centre, w, d, 1.6, wall_color, [door])
+		wall_color = Color(0.72, 0.72, 0.68)
+	elif kind == "garage":
+		h = 3.2
+	roofed_building(centre, w, d, h, wall_color, door)
+	omni(centre + Vector3(0, h - 0.4, 0), Color(0.85, 0.88, 0.85), 0.6, maxf(w, d))   # daylight through windows
 
 	# Containers along the wall opposite the door
 	var back_z := -d / 2.0 + 0.7 if door == "south" else d / 2.0 - 0.7
@@ -385,8 +490,8 @@ func building(centre: Vector3, w: float, d: float, kind: String, door: String) -
 		var base_contam := clampf((rad - Game.BACKGROUND_RAD) / 40.0, 0.0, 1.0)
 		var items: Array = []
 		for id in DB.roll(kind, rng.randi_range(1, 4), rng):
-			var c := base_contam * rng.randf_range(0.7, 1.3) + rng.randf() * 0.03
-			items.append(Game.make_item(id, c))
+			var cv := base_contam * rng.randf_range(0.7, 1.3) + rng.randf() * 0.03
+			items.append(Game.make_item(id, cv))
 		container(pos, String(names[i % names.size()]), items, Vector3(1.2, 1.2, 0.7), C_WOOD)
 
 
@@ -409,8 +514,8 @@ func _scatter() -> void:
 	for i in 45:
 		var p := _free_spot()
 		var h := rng.randf_range(2.2, 3.6)
-		cylinder(p, 0.16, h, Color(0.20, 0.18, 0.16))
-		var branch := box(p + Vector3(0.3, h * 0.6, 0), Vector3(0.9, 0.08, 0.08), Color(0.20, 0.18, 0.16), false)
+		cylinder(p, 0.16, h, Color(0.30, 0.27, 0.24))
+		var branch := box(p + Vector3(0.3, h * 0.6, 0), Vector3(0.9, 0.08, 0.08), Color(0.30, 0.27, 0.24), false)
 		branch.rotation.z = 0.6
 	# Car wrecks
 	for i in 10:
@@ -419,7 +524,7 @@ func _scatter() -> void:
 		car.position = p
 		car.rotation.y = rng.randf() * TAU
 		root.add_child(car)
-		var rust := Color(rng.randf_range(0.35, 0.5), rng.randf_range(0.22, 0.3), 0.18)
+		var rust := Color(rng.randf_range(0.45, 0.6), rng.randf_range(0.30, 0.38), 0.24)
 		box(Vector3.ZERO, Vector3(4.0, 0.9, 1.8), rust, true, car)
 		box(Vector3(-0.3, 0.9, 0), Vector3(2.0, 0.6, 1.6), rust.darkened(0.25), false, car)
 	# Rubble

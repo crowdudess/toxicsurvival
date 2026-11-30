@@ -7,6 +7,7 @@ extends Node
 signal message(text: String)
 signal inventory_changed
 signal died(reason: String)
+signal decon_done
 
 const DB = preload("res://scripts/item_db.gd")
 
@@ -110,6 +111,9 @@ func _setup_input() -> void:
 		"swap_filter": [KEY_F],
 		"quick_loot": [KEY_Q],
 		"close_panel": [KEY_ESCAPE],
+		"brightness_up": [KEY_BRACKETRIGHT],
+		"brightness_down": [KEY_BRACKETLEFT],
+		"toggle_filter": [KEY_F2],
 	}
 	for action in keys:
 		if InputMap.has_action(action):
@@ -512,8 +516,9 @@ func apply_decon(plan: Array) -> void:
 	inventory.clear()
 	inventory.append_array(kept)
 	player_dirty = false
-	say("Decon done: showered, washed %d, quarantined %d, discarded %d. Used %.0f L of water." % [washed, quarantined, discarded, cost])
+	say("Decon plan: washed %d, quarantined %d, discarded %d. Used %.0f L of water." % [washed, quarantined, discarded, cost])
 	inventory_changed.emit()
+	decon_done.emit()
 
 
 # ---------------------------------------------------------------- labels & reports

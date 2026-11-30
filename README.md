@@ -23,12 +23,16 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | Q | Grab everything the bunker needs from a container (★ items) |
 | F | Swap mask filter (3 s, mask open) |
 | Esc | Close panels |
+| [ / ] | Darker / brighter |
+| F2 | Toggle the retro filter (pixelation, posterize) |
 
 **The loop to test**
 1. Read the **status board**, then grab a spare filter and the fuel can from the **storage locker**.
-2. Use the **stairs** in the airlock (E) to climb out through the blast door. Scavenge the houses, garages, clinic (contaminated) and industrial site (hot) before your filter runs out.
-3. Back at the entrance, press E to open the **blast door** and E again to walk down the stairs. Then use the **decon station** (it costs water), then refuel the **generator**, fill the **water tank** and stock the **pantry**.
-4. The generator runs dry around day 2 if you ignore it. Watch what fails after that.
+2. Walk west through the decon chamber to the entry room and take the **stairs** (E). You come up inside the **blockhouse**; its roof hides while you're inside. Open the **blast door** (E) and go out.
+3. Scavenge the houses, garages, clinic (contaminated) and industrial site (hot) before your filter runs out. Building roofs hide when you walk in.
+4. Come back into the blockhouse and take the stairs down (E). The living-area door is **locked while you're dirty**: use the **decontamination shower** (it costs water). The door unlocks automatically when the cycle ends.
+5. Refuel the **generator**, fill the **water tank** and stock the **pantry**.
+6. The generator runs dry around day 2 if you ignore it. Watch what fails after that.
 
 ## Project layout
 

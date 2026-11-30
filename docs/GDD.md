@@ -200,6 +200,8 @@ Your inventory is auto-sorted into four columns:
 
 Player confirms with one button. A short animation plays (shower, scrub, hissing air) — **2–5 seconds, skippable after the first few times.**
 
+**Layout (prototype):** entry room (stairs, quarantine locker) → **decon chamber** (its own room with the shower) → an **automatic door** to the living area. The door stays locked while you're dirty and unlocks on its own when the cycle finishes. A red or green light above it shows its state. From the clean side it always opens.
+
 ### 5.3 Why it's interesting rather than tedious
 - **The decision is economic:** that rare circuit board is *Hot*. Wash costs 10 L of your scarce water. Quarantine takes 4 days. Do you need it now?
 - **Water budget ties decon to the bunker** — big hauls cost water to clean, so water infrastructure matters.

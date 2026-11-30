@@ -8,10 +8,10 @@ const Interactable = preload("res://scripts/interactable.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
 const Geiger = preload("res://scripts/geiger.gd")
 
-const AIRLOCK_SPAWN := Vector3(-9.3, 0.1, 0)      # relative to the bunker origin
-const DOOR_OPEN_ANGLE := 100.0                      # degrees each leaf swings outward
+const DOOR_OPEN_ANGLE := 100.0                      # degrees each blast-door leaf swings outward
 const DOOR_SWING_TIME := 1.6
-const CLEAN_AREA_X := -4.0                          # bunker-local x beyond which is the living area
+const SHOWER_TIME := 3.0
+const DECON_DOOR_SLIDE := 1.9                       # how far the automatic door slides into the wall
 
 var builder: WorldBuilder
 var player: Player
@@ -32,6 +32,15 @@ var _door_left: Node3D
 var _door_right: Node3D
 var _door_open := false
 var _door_moving := false
+var _decon_door: Node3D
+var _decon_door_closed_z := 0.0
+var _decon_light: OmniLight3D
+var _shower: CPUParticles3D
+var _shower_left := 0.0
+var _decon_hold := 0.0                              # keeps the automatic door open after a cycle
+var _locked_warned := false
+var _brightness := 1.15
+var _filter_on := true
 
 
 func _ready() -> void:
@@ -44,15 +53,22 @@ func _ready() -> void:
 	var b := builder.build_bunker(self)
 	_bunker_lights = b["lights"]
 	_emergency = b["emergency"]
+	_decon_door = b["decon_door"]
+	_decon_door_closed_z = _decon_door.position.z
+	_decon_light = b["decon_light"]
+	_shower = b["shower"]
 	_spawn_player()
 	_setup_camera()
 	add_child(Geiger.new())
 	hud = Hud.new()
 	hud.main = self
 	add_child(hud)
-	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + AIRLOCK_SPAWN)
+	Game.decon_done.connect(_on_decon_done)
+	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
+	_apply_post()
 	Game.say("Day 1. The radio is silent. Check the status board, then gear up.")
 	Game.say("WASD move · Shift sprint · E use · I/Tab inventory · Q grab needed · F swap filter")
+	Game.say("Display: [ / ] brightness · F2 toggle the retro filter")
 
 
 # ---------------------------------------------------------------- setup
@@ -60,22 +76,24 @@ func _ready() -> void:
 func _setup_environment() -> void:
 	_env_surface = Environment.new()
 	_env_surface.background_mode = Environment.BG_COLOR
-	_env_surface.background_color = Color(0.32, 0.34, 0.33)
+	_env_surface.background_color = Color(0.55, 0.57, 0.55)
 	_env_surface.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env_surface.ambient_light_color = Color(0.55, 0.62, 0.62)
-	_env_surface.ambient_light_energy = 0.6
+	_env_surface.ambient_light_color = Color(0.72, 0.76, 0.76)
+	_env_surface.ambient_light_energy = 1.1
 	_env_surface.fog_enabled = true
-	_env_surface.fog_light_color = Color(0.50, 0.55, 0.52)
-	_env_surface.fog_density = 0.012
+	_env_surface.fog_light_color = Color(0.66, 0.70, 0.66)
+	_env_surface.fog_density = 0.004
 	_env_surface.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env_surface.tonemap_exposure = 1.15
 
 	_env_bunker = Environment.new()
 	_env_bunker.background_mode = Environment.BG_COLOR
-	_env_bunker.background_color = Color(0.02, 0.02, 0.02)
+	_env_bunker.background_color = Color(0.04, 0.04, 0.04)
 	_env_bunker.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env_bunker.ambient_light_color = Color(0.25, 0.20, 0.15)
-	_env_bunker.ambient_light_energy = 0.35
+	_env_bunker.ambient_light_color = Color(0.60, 0.55, 0.48)
+	_env_bunker.ambient_light_energy = 0.9
 	_env_bunker.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env_bunker.tonemap_exposure = 1.15
 
 	_world_env = WorldEnvironment.new()
 	_world_env.environment = _env_surface
@@ -83,8 +101,8 @@ func _setup_environment() -> void:
 
 	_sun = DirectionalLight3D.new()
 	_sun.rotation_degrees = Vector3(-28, -30, 0)
-	_sun.light_color = Color(0.85, 0.82, 0.70)
-	_sun.light_energy = 0.9
+	_sun.light_color = Color(1.0, 0.95, 0.85)
+	_sun.light_energy = 1.6
 	_sun.shadow_enabled = true
 	add_child(_sun)
 
@@ -175,6 +193,8 @@ func _process(delta: float) -> void:
 	camera.global_position = camera.global_position.lerp(_cam_target(), clampf(delta * 8.0, 0.0, 1.0))
 	_update_exposure(delta)
 	_update_lights(delta)
+	_update_decon(delta)
+	_update_roofs()
 	_update_nearest()
 	_ash.global_position = player.global_position + Vector3(0, 8, 0)
 
@@ -186,8 +206,7 @@ func _update_exposure(delta: float) -> void:
 		var c := Game.surface_conditions(player.global_position)
 		Game.surface_tick(delta, c.x, c.y, player.exertion(), player.mask_open)
 	else:
-		var local_x := player.global_position.x - WorldBuilder.BUNKER_ORIGIN.x
-		Game.bunker_tick(delta, local_x > CLEAN_AREA_X)
+		Game.bunker_tick(delta, _bunker_local_x() > WorldBuilder.DECON_DOOR_X)
 
 
 func _update_lights(delta: float) -> void:
@@ -196,8 +215,72 @@ func _update_lights(delta: float) -> void:
 	for l in _bunker_lights:
 		var light: OmniLight3D = l
 		light.visible = powered
+	_env_bunker.ambient_light_energy = 0.9 if powered else 0.3
 	# Red emergency light pulses on battery when power is out
 	_emergency.light_energy = 0.0 if powered else 0.8 + 0.6 * sin(_flicker_t * 4.0)
+
+
+func _bunker_local_x() -> float:
+	return player.global_position.x - WorldBuilder.BUNKER_ORIGIN.x
+
+
+## Automatic door between the decon chamber and the living area.
+## From the dirty side it only opens once you're clean; from the clean side it always opens.
+func _update_decon(delta: float) -> void:
+	if _shower_left > 0.0:
+		_shower_left -= delta
+		if _shower_left <= 0.0:
+			_shower.emitting = false
+			player.scripted = false
+			_decon_hold = 4.0
+			Game.say("Decontamination complete. Door unlocked.")
+	_decon_hold = maxf(_decon_hold - delta, 0.0)
+
+	var door_pos := WorldBuilder.BUNKER_ORIGIN + Vector3(WorldBuilder.DECON_DOOR_X, 0, 0)
+	var p := player.global_position
+	var near := Game.zone == "bunker" and Vector2(p.x - door_pos.x, p.z - door_pos.z).length() < 2.4
+	var clean_side := _bunker_local_x() > WorldBuilder.DECON_DOOR_X
+	var allowed := (not Game.player_dirty or clean_side) and _shower_left <= 0.0
+	var want_open := (near and allowed) or _decon_hold > 0.0
+
+	if near and not allowed and _shower_left <= 0.0 and not _locked_warned:
+		Game.say("DOOR LOCKED — decontamination required. Use the shower.")
+	_locked_warned = near and not allowed
+
+	var target := _decon_door_closed_z + (DECON_DOOR_SLIDE if want_open else 0.0)
+	_decon_door.position.z = move_toward(_decon_door.position.z, target, delta * 2.5)
+	_decon_light.light_color = Color(0.2, 1.0, 0.3) if allowed else Color(1.0, 0.15, 0.1)
+
+
+func _on_decon_done() -> void:
+	hud.close_all()
+	player.cancel_action()
+	player.scripted = true
+	player.global_position = WorldBuilder.BUNKER_ORIGIN + Vector3(-6.5, 0.1, 0)
+	_shower.emitting = true
+	_shower_left = SHOWER_TIME
+	Game.say("Showering... scrubbing the fallout off.")
+
+
+## Hide roofs / upper walls so the camera can always see the player.
+func _update_roofs() -> void:
+	var surface := Game.zone == "surface"
+	var p := Vector2(player.global_position.x, player.global_position.z)
+	for b in builder.roofed:
+		var rect: Rect2 = b["rect"]
+		var inside := surface and rect.has_point(p)
+		# "Behind" = north or west of the building, where it would hide the player from the camera
+		var behind_zone := Rect2(rect.position - Vector2(6, 6), rect.size + Vector2(6, 6))
+		var behind := surface and not inside and behind_zone.has_point(p)
+		var near_node: Node3D = b["near"]
+		var far_node: Node3D = b["far"]
+		near_node.visible = not (inside or behind)
+		far_node.visible = not behind
+
+
+func _apply_post() -> void:
+	_post.set_shader_parameter("brightness", _brightness)
+	_post.set_shader_parameter("strength", 1.0 if _filter_on else 0.0)
 
 
 func _update_nearest() -> void:
@@ -223,6 +306,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			take_needed(nearest)
 	elif event.is_action_pressed("close_panel"):
 		hud.close_all()
+	elif event.is_action_pressed("brightness_up"):
+		_brightness = minf(_brightness + 0.1, 2.5)
+		_apply_post()
+		Game.say("Brightness %.1f" % _brightness)
+	elif event.is_action_pressed("brightness_down"):
+		_brightness = maxf(_brightness - 0.1, 0.5)
+		_apply_post()
+		Game.say("Brightness %.1f" % _brightness)
+	elif event.is_action_pressed("toggle_filter"):
+		_filter_on = not _filter_on
+		_apply_post()
+		Game.say("Retro filter %s" % ("on" if _filter_on else "off"))
 
 
 func _interact() -> void:
@@ -242,80 +337,66 @@ func go_surface() -> void:
 	player.start_action("Climbing the stairs", 2.0, Callable(self, "_climb_out"))
 
 
-# ---------------------------------------------------------------- blast door & stairs
+# ---------------------------------------------------------------- blockhouse: blast door & stairs
 
 func label_blast_door() -> String:
 	if _door_moving:
 		return "Blast door — moving..."
-	if _door_open:
-		return "Stairs down to the bunker  [E descend]"
-	return "Blast door  [E open]"
+	return "Blast door  [E close]" if _door_open else "Blast door  [E open]"
 
 
 func use_blast_door() -> void:
 	if _door_moving:
 		return
 	if _door_open:
-		_descend()
+		_swing_door(false)
 	else:
 		player.start_action("Unlocking the blast door", 1.2, Callable(self, "_swing_door").bind(true))
 
 
-func _swing_door(open: bool, delay := 0.0) -> void:
+func _swing_door(open: bool) -> void:
 	_door_moving = true
 	var angle := deg_to_rad(DOOR_OPEN_ANGLE) if open else 0.0
 	var tw := create_tween()
-	if delay > 0.0:
-		tw.tween_interval(delay)
 	tw.tween_property(_door_left, "rotation:y", -angle, DOOR_SWING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(_door_right, "rotation:y", angle, DOOR_SWING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_callback(Callable(self, "_door_done").bind(open))
-	if open:
-		Game.say("Bolts retract. The blast door grinds open.")
+	Game.say("Bolts retract. The blast door grinds open." if open else "The blast door grinds shut.")
 
 
 func _door_done(open: bool) -> void:
 	_door_open = open
 	_door_moving = false
-	if not open and Game.zone == "surface":
-		Game.say("The blast door seals behind you.")
 
 
-func _descend() -> void:
+func descend() -> void:
 	hud.close_all()
 	player.scripted = true
 	player.rotation.y = PI                       # face down the stairs (-z)
 	var tw := create_tween()
-	tw.tween_property(player, "global_position", WorldBuilder.STAIRS_TOP, 0.5)
+	tw.tween_property(player, "global_position", WorldBuilder.STAIRS_TOP, 0.4)
 	tw.tween_property(player, "global_position", WorldBuilder.STAIRS_BOTTOM, 2.2)
 	tw.tween_callback(Callable(self, "_arrive_below"))
 
 
 func _arrive_below() -> void:
-	# The door closes behind you on the way down.
-	_door_left.rotation.y = 0.0
-	_door_right.rotation.y = 0.0
-	_door_open = false
 	player.scripted = false
-	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + AIRLOCK_SPAWN)
+	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + WorldBuilder.ENTRY_SPAWN)
 
 
 func _climb_out() -> void:
 	_enter_zone("surface", WorldBuilder.STAIRS_BOTTOM)
 	player.scripted = true
 	player.rotation.y = 0.0                      # face up the stairs (+z)
-	_door_left.rotation.y = -deg_to_rad(DOOR_OPEN_ANGLE)
-	_door_right.rotation.y = deg_to_rad(DOOR_OPEN_ANGLE)
-	_door_open = true
 	var tw := create_tween()
 	tw.tween_property(player, "global_position", WorldBuilder.STAIRS_TOP, 2.2)
-	tw.tween_property(player, "global_position", WorldBuilder.DOOR_OUTSIDE, 0.6)
 	tw.tween_callback(Callable(self, "_finish_climb"))
 
 
 func _finish_climb() -> void:
 	player.scripted = false
-	_swing_door(false, 1.0)
+	if not _door_open:
+		Game.say("You're in the blockhouse. Open the blast door to go outside.")
 
 
 func open_decon() -> void:
@@ -362,11 +443,11 @@ func _enter_zone(zone: String, pos: Vector3) -> void:
 	_sun.visible = surface
 	_ash.visible = surface
 	_ash.emitting = surface
-	_post.set_shader_parameter("tint", Vector3(0.86, 0.96, 0.93) if surface else Vector3(1.08, 0.96, 0.82))
-	_post.set_shader_parameter("desaturate", 0.55 if surface else 0.15)
+	_post.set_shader_parameter("tint", Vector3(0.95, 1.0, 0.97) if surface else Vector3(1.06, 0.98, 0.9))
+	_post.set_shader_parameter("desaturate", 0.35 if surface else 0.1)
 	camera.global_position = _cam_target()
 	hud.close_all()
 	if surface:
 		Game.say("Topside. The filter clock is running.")
 	elif Game.player_dirty:
-		Game.say("Airlock. Decontaminate before you step into the living area.")
+		Game.say("Entry room. Go through the decon chamber — the living-area door stays locked until you're clean.")
