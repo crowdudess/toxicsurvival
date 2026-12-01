@@ -167,6 +167,7 @@ Project Zomboid–style vision, everywhere (surface and bunker):
 - **View range:** 34 m by day falling to 8 m at night; your flashlight beam extends it to 18 m within its 18° half-angle. In the bunker: 34 m with the lights circuit on, 6 m in the dark.
 - **Unseen creatures aren't drawn** (ghouls, raiders, the trader, bodies). You still hear them. That's what the Geiger counter, footsteps, shrieks and gunshots are for.
 - Fogged areas are darkened, not erased (remembered terrain). **F3** toggles it.
+- Tech note: `shaders/vision.gdshader` rebuilds each pixel's world position from the depth buffer, which is why 3D MSAA is off in `project.godot`. Godot's Forward+ depth texture isn't readable with MSAA on, and the pixel/posterize filter hides the aliasing anyway.
 
 ## 14. Phase 0 kill test
 

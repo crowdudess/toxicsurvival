@@ -21,6 +21,7 @@ uniform float torch_dist = 18.0;
 uniform float strength = 0.72;
 uniform vec3 fog_color = vec3(0.015, 0.02, 0.035);
 uniform float compat = 0.0;          // 1.0 when running on the Compatibility (OpenGL) renderer
+uniform int debug_view = 0;          // 1 = world position, 2 = sight distance (development only)
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -56,4 +57,11 @@ void fragment() {
 	float fog = max(occluded, max(far, cone) * (1.0 - near));
 	ALBEDO = fog_color;
 	ALPHA = fog * strength;
+	if (debug_view == 1) {
+		ALBEDO = vec3(fract(world.x * 0.25), fract(world.z * 0.25), clamp(dist / 40.0, 0.0, 1.0));
+		ALPHA = 1.0;
+	} else if (debug_view == 2) {
+		ALBEDO = vec3(wall / max_dist, occluded, cone);
+		ALPHA = 1.0;
+	}
 }
