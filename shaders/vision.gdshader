@@ -11,8 +11,8 @@ uniform sampler2D vis_tex : repeat_enable, filter_linear;
 
 uniform vec3 player_pos;
 uniform float facing = 0.0;          // radians, same convention as atan2(x, z)
-uniform float half_fov = 1.05;       // ~120 degree cone
-uniform float near_radius = 2.6;     // always aware of what's right around you
+uniform float half_fov = 1.66;       // ~190 degree cone: only what is behind you is hidden
+uniform float near_radius = 3.5;     // always aware of what's right around you
 uniform float max_dist = 36.0;       // distance encoded as 1.0 in vis_tex
 uniform float view_dist = 34.0;      // how far you can see right now (short at night)
 uniform float torch_on = 0.0;
@@ -44,7 +44,7 @@ void fragment() {
 	float occluded = smoothstep(wall + 0.35, wall + 1.4, dist);
 	// Outside the view cone
 	float da = abs(mod(ang - facing + PI, 2.0 * PI) - PI);
-	float cone = smoothstep(half_fov - 0.12, half_fov + 0.12, da);
+	float cone = smoothstep(half_fov - 0.3, half_fov + 0.3, da);    // soft edge, like peripheral vision
 	// Beyond view range; the flashlight beam reaches further at night
 	float range = view_dist;
 	if (torch_on > 0.5 && da < torch_half) {

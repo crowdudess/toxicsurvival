@@ -162,7 +162,7 @@ Every machine has wear parts (0–100 %). A part at 0 % stops its machine. Parts
 ## 13. Line of sight (fog of war)
 
 Project Zomboid–style vision, everywhere (surface and bunker):
-- **View cone** of ~120° in the direction you face; a **2.6 m awareness radius** around you ignores the cone (but not walls).
+- **View cone** of ~190° in the direction you face with a soft edge (only what's behind you is hidden); a **3.5 m awareness radius** around you ignores the cone (but not walls).
 - **Walls, cars, trees and closed doors block sight**: 180 rays around you each frame at chest height (1 m) against static geometry; anything behind the first hit is darkened. Creatures don't block sight.
 - **View range:** 34 m by day falling to 8 m at night; your flashlight beam extends it to 18 m within its 18° half-angle. In the bunker: 34 m with the lights circuit on, 6 m in the dark.
 - **Unseen creatures aren't drawn** (ghouls, raiders, the trader, bodies). You still hear them. That's what the Geiger counter, footsteps, shrieks and gunshots are for.

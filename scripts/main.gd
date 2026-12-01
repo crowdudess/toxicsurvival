@@ -27,8 +27,8 @@ const GUARD_OFFSETS := [Vector3(-4, 0.1, 1), Vector3(4, 0.1, 3), Vector3(1, 0.1,
 # Line-of-sight fog of war
 const VIS_RAYS := 180                               # one sight ray every 2 degrees
 const VIS_MAX := 36.0                               # metres; matches max_dist in vision.gdshader
-const VIS_HALF_FOV := 1.05                          # ~120 degree view cone
-const VIS_NEAR := 2.6                               # always aware of what's right around you
+const VIS_HALF_FOV := 1.66                          # ~190 degree view cone (Project Zomboid-like)
+const VIS_NEAR := 3.5                               # always aware of what's right around you
 const VIS_TORCH_HALF := 0.32
 const VIS_TORCH_DIST := 18.0
 const LAYER_WORLD := 1                              # static geometry (walls, cars, trees): blocks sight
