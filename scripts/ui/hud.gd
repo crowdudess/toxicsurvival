@@ -7,12 +7,14 @@ extends CanvasLayer
 
 const InventoryPanel = preload("res://scripts/ui/inventory_panel.gd")
 const DeconPanel = preload("res://scripts/ui/decon_panel.gd")
+const MachinePanel = preload("res://scripts/ui/machine_panel.gd")
 const UI = preload("res://scripts/ui/ui_util.gd")
 const LOG_LINES := 6
 
 var main                           # main.gd (untyped to avoid a preload cycle)
 var inventory: InventoryPanel
 var decon: DeconPanel
+var machine: MachinePanel
 
 # Status card
 var _clock: Label
@@ -82,6 +84,9 @@ func _ready() -> void:
 	root.add_child(inventory)
 	decon = DeconPanel.new()
 	root.add_child(decon)
+	machine = MachinePanel.new()
+	machine.main = main
+	root.add_child(machine)
 	_build_board(root)
 	_build_death(root)
 	_build_title(root)
@@ -351,8 +356,14 @@ func open_decon() -> void:
 func show_board() -> void:
 	_board.visible = true
 
+func open_machine(m: String, node: Node3D) -> void:
+	inventory.close()
+	_board.visible = false
+	machine.open(m, node)
+
 func close_all() -> void:
 	inventory.close()
+	machine.close()
 	decon.visible = false
 	_board.visible = false
 
@@ -433,7 +444,7 @@ func _process(_delta: float) -> void:
 		_busy_bar.visible = true
 		_busy_bar.value = (1.0 - p.busy_left / p.busy_total) * 100.0
 		_prompt_text.text = p.busy_label + "..."
-	elif inventory.visible or decon.visible or _board.visible:
+	elif inventory.visible or decon.visible or _board.visible or machine.visible:
 		_prompt_panel.visible = false
 	elif main.nearest and not p.scripted:
 		_prompt_panel.visible = true

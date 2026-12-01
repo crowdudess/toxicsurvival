@@ -57,6 +57,9 @@ var _daylight := 1.0                                 # 0 = night, 1 = noon (surf
 var _step_dist := 0.0
 var _last_pos := Vector3.ZERO
 var _decon_was_open := false
+var _smoke: CPUParticles3D
+var _glow: OmniLight3D
+var _signature_t := 0.0
 var _noise_t := 0.0
 var _hand: MeshInstance3D
 var _hand_kind := "?"
@@ -74,6 +77,8 @@ func _ready() -> void:
 	var door := builder.build_surface(self)
 	_door_left = door["door_left"]
 	_door_right = door["door_right"]
+	_smoke = door["smoke"]
+	_glow = door["glow"]
 	var b := builder.build_bunker(self)
 	_bunker_lights = b["lights"]
 	_emergency = b["emergency"]
@@ -262,6 +267,7 @@ func _process(delta: float) -> void:
 	_update_flashlight(delta)
 	_update_sound(delta)
 	_update_noise(delta)
+	_update_signature(delta)
 	_update_hand()
 	_cleanup_piles()
 	_update_nearest()
@@ -283,13 +289,17 @@ func _update_exposure(delta: float) -> void:
 
 func _update_lights(delta: float) -> void:
 	_flicker_t += delta
-	var powered := Game.power_on
+	var powered := Game.circuit_on("lights")
 	for l in _bunker_lights:
 		var light: OmniLight3D = l
 		light.visible = powered
 	_env_bunker.ambient_light_energy = 0.55 if powered else 0.2
+	# The bunker seen from outside: exhaust while the generator runs, lights glowing up the stairs
+	_smoke.emitting = Game.gen_running
+	_glow.visible = powered
+	_glow.light_energy = 2.2 * (1.0 - _daylight * 0.8)
 	# Red emergency light pulses on battery when power is out
-	_emergency.light_energy = 0.0 if powered else 0.8 + 0.6 * sin(_flicker_t * 4.0)
+	_emergency.light_energy = 0.0 if Game.power_on else 0.8 + 0.6 * sin(_flicker_t * 4.0)
 
 
 func _bunker_local_x() -> float:
@@ -468,6 +478,20 @@ func _noise(pos: Vector3, radius: float) -> void:
 			g.hear(pos)
 
 
+## At night the bunker's signature (exhaust, engine noise, light up the stairwell) draws ghouls
+## from up to 25 m to prowl around the blockhouse. Stop the generator / kill the lights to hide.
+func _update_signature(delta: float) -> void:
+	_signature_t -= delta
+	if _signature_t > 0.0 or _daylight > 0.15 or Game.signature <= 0.0:
+		return
+	_signature_t = 6.0
+	var entrance := Vector3(0, 0, 2.5)
+	var reach := 25.0 * Game.signature
+	for g in ghouls:
+		if not g.dead and g.state != "chase" and g.global_position.distance_to(entrance) < reach:
+			g.hear(entrance + Vector3(randf_range(-6, 6), 0, randf_range(0, 6)))
+
+
 func _update_noise(delta: float) -> void:
 	_noise_t -= delta
 	if _noise_t > 0.0 or Game.zone != "surface" or not player.is_moving or player.scripted:
@@ -584,7 +608,8 @@ func _update_sound(_delta: float) -> void:
 	Sfx.set_loop("breath_loop", masked, null, vol, pitch)
 	# Generator hum in the bunker while it runs; shower during a decon cycle
 	var gen_pos := WorldBuilder.BUNKER_ORIGIN + Vector3(8, 0.8, -3.8)
-	Sfx.set_loop("generator_loop", not surface and Game.power_on, gen_pos, -2.0)
+	Sfx.set_loop("generator_loop", not surface and Game.gen_running, gen_pos, -2.0,
+		1.0 if Game.part("generator", "bearing") >= 25.0 else 1.12)
 	Sfx.set_loop("shower_loop", _shower_left > 0.0, null, -6.0)
 
 
@@ -829,6 +854,7 @@ func _arrive_below() -> void:
 	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + WorldBuilder.ENTRY_SPAWN)
 	save_game(true)
 	Game.say("Autosaved.")
+	Game.report_missed_alerts()
 
 
 func _climb_out() -> void:
@@ -848,6 +874,10 @@ func _finish_climb() -> void:
 
 func open_decon() -> void:
 	hud.open_decon()
+
+
+func open_machine(m: String) -> void:
+	hud.open_machine(m, nearest)
 
 
 func open_board() -> void:

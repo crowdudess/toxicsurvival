@@ -10,6 +10,7 @@ signal died(reason: String)
 signal decon_done
 
 const DB = preload("res://scripts/item_db.gd")
+const MDB = preload("res://scripts/machine_db.gd")
 
 # --- Time
 const TIME_SCALE := 24.0            # game seconds per real second: 1 game day = 1 real hour
@@ -31,9 +32,11 @@ const WASH_WATER_PER_ITEM := 2.0    # litres
 const SHOWER_WATER := 5.0           # litres
 
 # --- Bunker
-const FUEL_PER_HOUR := 0.4          # litres per game hour
-const GEN_WEAR_PER_HOUR := 0.5      # condition % per game hour
-const CARTRIDGE_HOURS := 72.0
+const FUEL_PER_HOUR := 0.4          # litres per game hour (clean fuel filter)
+const FUEL_TANK_MAX := 40.0
+const WATER_TANK_MAX := 200.0
+const BATTERY_CHARGE_PER_HOUR := 25.0   # % per game hour while the generator runs
+const LOW_PART := 30.0              # parts below this go on the shopping list
 
 # --- Flashlight
 const BATTERY_LIFE_SEC := 900.0     # real seconds of light per battery pair (15 min)
@@ -45,8 +48,8 @@ const SAVE_VERSION := 1
 const SAVED_VARS := [
 	"game_minutes", "zone", "health", "hunger", "thirst", "dose", "mask_filter", "filter_life",
 	"filter_name", "player_dirty", "equipped", "pistol_mag", "flashlight_on", "flashlight_charge",
-	"fuel", "gen_condition", "power_on", "air_cartridge_hours", "co2", "water", "food_stock",
-	"bunker_contam", "world_seed",
+	"fuel", "co2", "water", "food_stock", "bunker_contam", "world_seed",
+	"parts", "battery", "breakers", "gen_enabled", "missed_alerts",
 ]
 const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine"]
 
@@ -74,9 +77,14 @@ var flashlight_charge: float        # 0..1 of the current batteries
 
 # Bunker
 var fuel: float
-var gen_condition: float
-var power_on: bool
-var air_cartridge_hours: float
+var parts: Dictionary               # machine id -> {part id -> condition 0..100}
+var battery: float                  # battery bank charge 0..100 %
+var breakers: Dictionary            # circuit id -> bool
+var gen_enabled: bool               # the player's start/stop switch
+var gen_running: bool               # computed: enabled, fuelled and no broken part
+var power_on: bool                  # computed: generator running or battery not flat
+var signature: float                # computed 0..1: how visible the bunker is from outside
+var missed_alerts: Array            # bunker alerts you didn't hear (no radio while outside)
 var co2: float
 var water: float
 var food_stock: int
@@ -125,14 +133,23 @@ func reset() -> void:
 	flashlight_charge = 1.0
 	world_seed = randi()
 	fuel = 14.0
-	gen_condition = 80.0
+	parts = {}
+	for m in MDB.MACHINES:
+		parts[m] = {}
+		for pid in MDB.MACHINES[m]["parts"]:
+			parts[m][pid] = float(MDB.MACHINES[m]["parts"][pid]["start"])
+	battery = 100.0
+	breakers = {"lights": true, "air": true, "water": true}
+	gen_enabled = true
+	gen_running = true
 	power_on = true
-	air_cartridge_hours = 30.0
+	signature = 0.0
+	missed_alerts = []
 	co2 = 0.0
 	water = 50.0
 	food_stock = 4
 	bunker_contam = 0.0
-	locker = [make_item("fuel_can"), make_item("mask_filter"), make_item("bandage")]
+	locker = [make_item("fuel_can"), make_item("mask_filter"), make_item("bandage"), make_item("spark_plug"), make_item("radio")]
 	chest = [make_item("ammo_box"), make_item("bandage"), make_item("bandage"), make_item("mask_filter"),
 		make_item("battery"), make_item("battery"), make_item("cloth")]
 	quarantine = []
@@ -264,10 +281,12 @@ func needed_ids() -> Array:
 	var need: Array = []
 	if fuel < 12.0:
 		need.append("fuel_can")
-	if air_cartridge_hours < 24.0:
-		need.append("air_cartridge")
-	if gen_condition < 50.0:
-		need.append("spark_plug")
+	for m in parts:
+		for pid in parts[m]:
+			if float(parts[m][pid]) < LOW_PART:
+				var item: String = MDB.MACHINES[m]["parts"][pid]["item"]
+				if not need.has(item):
+					need.append(item)
 	if food_stock < 4:
 		need.append("ration")
 	if water < 30.0:
@@ -315,32 +334,28 @@ func sleep(hours: float) -> void:
 	say("You slept %d hours." % int(hours))
 
 func _simulate(h: float) -> void:
-	# Generator
-	if power_on:
-		fuel = maxf(fuel - FUEL_PER_HOUR * h, 0.0)
-		gen_condition = maxf(gen_condition - GEN_WEAR_PER_HOUR * h, 0.0)
-		if fuel <= 0.0:
-			power_on = false
-			say("POWER LOST: the generator ran dry. Ventilation is down.")
-		elif gen_condition <= 0.0:
-			power_on = false
-			say("POWER LOST: the generator seized. It needs a service (spark plug).")
-	_warn("fuel_low", power_on and fuel < 4.0, "Generator fuel below 4 L.")
-	_warn("gen_worn", gen_condition < 30.0, "The generator is running rough (condition below 30%).")
+	_simulate_power(h)
 
-	# Air filtration -> CO2 (cascade: no power or no cartridge = stale air)
-	if power_on and air_cartridge_hours > 0.0:
-		air_cartridge_hours = maxf(air_cartridge_hours - h, 0.0)
+	# Air filtration -> CO2 (cascade: no power / broken part = stale air)
+	if machine_working("air"):
+		_wear("air", h)
 		co2 = maxf(co2 - 25.0 * h, 0.0)
 	else:
 		co2 = minf(co2 + 5.0 * h, 100.0)
-	_warn("cart_low", air_cartridge_hours < 12.0, "Air filter cartridge below 12 hours.")
-	_warn("co2_high", co2 > 40.0, "CO2 is building up in the bunker. Headache.")
+	_warn_bunker("co2_high", co2 > 40.0, "CO2 is building up in the bunker.")
 
 	# Contamination slowly settles / is filtered out; quarantined items decay
-	bunker_contam = maxf(bunker_contam - (0.05 if power_on else 0.01) * h, 0.0)
+	bunker_contam = maxf(bunker_contam - (0.05 if machine_working("air") else 0.01) * h, 0.0)
 	for it in quarantine:
 		it["contam"] = float(it["contam"]) * exp(-0.03 * h)
+
+	# Part warnings (each once, when it crosses 25 %)
+	for m in parts:
+		for pid in parts[m]:
+			var pn: String = MDB.MACHINES[m]["parts"][pid]["name"]
+			_warn_bunker("part_" + m + pid, float(parts[m][pid]) < 25.0, "%s: %s is badly worn." % [MDB.MACHINES[m]["name"], pn.to_lower()])
+
+	_update_signature()
 
 	# Needs
 	hunger = maxf(hunger - 2.5 * h, 0.0)
@@ -616,6 +631,242 @@ func bunker_tick(delta: float, in_clean_area: bool) -> void:
 	dose_rate = bunker_contam * 3.0 + carried * 0.5
 
 
+# ---------------------------------------------------------------- machines & power (GDD §4)
+
+func part(m: String, pid: String) -> float:
+	return float(parts[m][pid])
+
+func machine_broken(m: String) -> bool:
+	for pid in parts[m]:
+		if float(parts[m][pid]) <= 0.0:
+			return true
+	return false
+
+func circuit_on(c: String) -> bool:
+	return power_on and bool(breakers.get(c, false))
+
+## Is the machine actually doing its job right now?
+func machine_working(m: String) -> bool:
+	match m:
+		"generator":
+			return gen_running
+		"air":
+			return circuit_on("air") and not machine_broken("air")
+		"water":
+			return circuit_on("water") and not machine_broken("water")
+		"battery":
+			return battery > 0.0 and not machine_broken("battery")
+	return false
+
+func machine_status(m: String) -> String:
+	match m:
+		"generator":
+			if gen_running:
+				return "RUNNING"
+			if machine_broken("generator"):
+				return "BROKEN"
+			if fuel <= 0.0:
+				return "NO FUEL"
+			return "STOPPED"
+		"battery":
+			if machine_broken("battery"):
+				return "DEAD CELLS"
+			if gen_running:
+				return "CHARGING"
+			return "DISCHARGING" if battery > 0.0 else "FLAT"
+		_:
+			if machine_broken(m):
+				return "BROKEN"
+			if not power_on:
+				return "NO POWER"
+			if not breakers.get(m, true):
+				return "BREAKER OFF"
+			return "RUNNING"
+
+func fuel_use_per_hour() -> float:
+	# A clogged fuel filter burns up to 50 % more fuel
+	return FUEL_PER_HOUR * (1.0 + (1.0 - part("generator", "fuel_filter") / 100.0) * 0.5)
+
+func battery_capacity() -> float:
+	return part("battery", "cells")             # worn cells hold less (max charge = cell condition)
+
+## Battery-% per game hour drawn by the circuits that are switched on.
+func circuit_load() -> float:
+	var total := 0.0
+	for c in MDB.CIRCUITS:
+		if breakers.get(c, false):
+			total += float(MDB.CIRCUITS[c]["load"])
+	return total * 3.0
+
+func _wear(m: String, amount: float) -> void:
+	for pid in parts[m]:
+		var pdef: Dictionary = MDB.MACHINES[m]["parts"][pid]
+		var rate := float(pdef["wear"])
+		if m == "generator" and pid != "bearing" and part("generator", "bearing") < 25.0:
+			rate *= 1.3                          # a failing bearing shakes everything else apart
+		parts[m][pid] = maxf(float(parts[m][pid]) - rate * amount, 0.0)
+
+func _simulate_power(h: float) -> void:
+	var was_running := gen_running
+	var was_power := power_on
+	gen_running = gen_enabled and fuel > 0.0 and not machine_broken("generator")
+	if gen_running:
+		fuel = maxf(fuel - fuel_use_per_hour() * h, 0.0)
+		_wear("generator", h)
+		battery = minf(battery + BATTERY_CHARGE_PER_HOUR * h, battery_capacity())
+		if fuel <= 0.0 or machine_broken("generator"):
+			gen_running = false
+	elif not machine_broken("battery"):
+		battery = maxf(battery - circuit_load() * h, 0.0)
+		if circuit_load() > 0.0:
+			_wear("battery", h)
+	else:
+		battery = 0.0
+	power_on = gen_running or (battery > 0.0 and not machine_broken("battery"))
+
+	if was_running and not gen_running and gen_enabled:
+		if fuel <= 0.0:
+			bunker_say("GENERATOR STOPPED: out of fuel. Running on battery.")
+		else:
+			bunker_say("GENERATOR STOPPED: a part has failed. Running on battery.")
+	if was_power and not power_on:
+		bunker_say("POWER LOST: the battery bank is flat. Air and water are down.")
+	_warn_bunker("fuel_low", gen_enabled and fuel < 4.0, "Generator fuel below 4 L.")
+	_warn_bunker("batt_low", not gen_running and battery < 25.0 and battery > 0.0, "Battery bank below 25 %.")
+
+## Litres drawn from the tank wear the pump seal and membrane.
+func _draw_water(litres: float) -> void:
+	water = maxf(water - litres, 0.0)
+	_wear("water", litres)
+
+func water_safe() -> bool:
+	return part("water", "membrane") > 0.0
+
+func _update_signature() -> void:
+	# Exhaust plume + engine noise, worse with a dying bearing; light leaking up the stairwell
+	var s := 0.0
+	if gen_running:
+		s += 0.45
+		if part("generator", "bearing") < 25.0:
+			s += 0.25
+	if circuit_on("lights"):
+		s += 0.3
+	signature = clampf(s, 0.0, 1.0)
+
+func has_radio() -> bool:
+	return count_in(inventory, "radio") > 0
+
+## Bunker alerts: heard directly in the bunker, over the radio outside, or missed.
+func bunker_say(text: String) -> void:
+	if zone == "bunker":
+		say(text)
+	elif has_radio():
+		say("[RADIO] " + text)
+	else:
+		missed_alerts.append("%s  %s" % [clock_text(), text])
+
+func _warn_bunker(key: String, cond: bool, text: String) -> void:
+	if cond and not _warned.get(key, false):
+		bunker_say(text)
+	_warned[key] = cond
+
+## Called when you come back down: anything that happened while you couldn't hear it.
+func report_missed_alerts() -> void:
+	if missed_alerts.is_empty():
+		return
+	say("While you were out (no radio):")
+	for a in missed_alerts.slice(-4):
+		say("  " + String(a))
+	missed_alerts.clear()
+
+
+# ---------------------------------------------------------------- machine actions
+
+func toggle_generator() -> void:
+	gen_enabled = not gen_enabled
+	_simulate_power(0.0)
+	if gen_enabled:
+		if gen_running:
+			say("The generator coughs and catches.")
+		elif fuel <= 0.0:
+			say("The starter turns over... no fuel.")
+		else:
+			say("The starter turns over... something is broken.")
+	else:
+		say("Generator stopped. The bunker runs on battery.")
+	inventory_changed.emit()
+
+func toggle_breaker(c: String) -> void:
+	breakers[c] = not bool(breakers.get(c, false))
+	Sfx.play("click")
+	say("%s circuit %s." % [String(MDB.CIRCUITS[c]["name"]), "on" if breakers[c] else "off"])
+	inventory_changed.emit()
+
+func refuel() -> void:
+	var cans := 0
+	while fuel + 5.0 <= FUEL_TANK_MAX + 0.01:
+		var c := take_from(inventory, "fuel_can")
+		if c.is_empty():
+			break
+		fuel += 5.0
+		cans += 1
+	if cans == 0:
+		say("No fuel cans to pour." if count_in(inventory, "fuel_can") == 0 else "The tank is full.")
+		return
+	say("Poured %d can(s) in. Fuel: %.1f L." % [cans, fuel])
+	_simulate_power(0.0)
+	inventory_changed.emit()
+
+## Swap a worn part for a new one from your inventory.
+func replace_part(m: String, pid: String) -> void:
+	var pdef: Dictionary = MDB.MACHINES[m]["parts"][pid]
+	if m == "generator" and gen_running:
+		say("Stop the generator before working on it.")
+		return
+	if take_from(inventory, String(pdef["item"])).is_empty():
+		say("You need a %s." % String(DB.ITEMS[pdef["item"]]["name"]).to_lower())
+		return
+	parts[m][pid] = 100.0
+	Sfx.play("reload", null, -2.0)
+	say("Replaced the %s." % String(pdef["name"]).to_lower())
+	_simulate_power(0.0)
+	inventory_changed.emit()
+
+func fill_water_tank() -> void:
+	var added := 0.0
+	for id in ["water_bottle", "water_jug"]:
+		while true:
+			var w := take_from(inventory, id)
+			if w.is_empty():
+				break
+			bunker_contam += float(w["contam"]) * 0.5
+			added += float(info(w)["litres"])
+	if added == 0.0:
+		say("No water bottles or jugs to pour.")
+		return
+	water = minf(water + added, WATER_TANK_MAX)
+	say("Poured %.0f L into the tank. Tank: %.0f L." % [added, water])
+	inventory_changed.emit()
+
+func drink_from_tank() -> void:
+	if not machine_working("water"):
+		say("The pump won't run (%s)." % machine_status("water").to_lower())
+		return
+	if water < 0.5:
+		say("The tank is empty.")
+		return
+	if thirst >= 90.0:
+		say("You're not thirsty.")
+		return
+	_draw_water(0.5)
+	thirst = minf(thirst + 35.0, 100.0)
+	if water_safe():
+		say("You drink. Tank: %.1f L." % water)
+	else:
+		dose += 3.0
+		say("The water tastes of metal: the membrane is gone. +3 mSv.")
+
+
 # ---------------------------------------------------------------- bunker actions
 
 func spare_filters(arr: Array) -> int:
@@ -649,35 +900,6 @@ func swap_filter(item: Dictionary = {}) -> void:
 	say("%s seated. Breathing easier." % filter_name)
 	inventory_changed.emit()
 
-func refuel_or_service() -> void:
-	var cans := 0
-	while true:
-		var c := take_from(inventory, "fuel_can")
-		if c.is_empty():
-			break
-		fuel += 5.0
-		cans += 1
-	if cans > 0:
-		say("Poured %d can(s) into the generator. Fuel: %.1f L." % [cans, fuel])
-	elif gen_condition < 70.0 and not take_from(inventory, "spark_plug").is_empty():
-		gen_condition = minf(gen_condition + 40.0, 100.0)
-		say("Serviced the generator. Condition %d%%." % int(gen_condition))
-	else:
-		say("Nothing to do here: bring fuel cans, or a spark plug once condition is below 70%.")
-		return
-	if not power_on and fuel > 0.0 and gen_condition > 0.0:
-		power_on = true
-		say("The generator coughs back to life. Power restored.")
-	inventory_changed.emit()
-
-func replace_air_cartridge() -> void:
-	if take_from(inventory, "air_cartridge").is_empty():
-		say("You need a HEPA cartridge. %.0f hours left on the current one." % air_cartridge_hours)
-		return
-	air_cartridge_hours = CARTRIDGE_HOURS
-	say("Fresh cartridge installed: %d hours of clean air." % int(CARTRIDGE_HOURS))
-	inventory_changed.emit()
-
 func use_pantry() -> void:
 	var stored := 0
 	while true:
@@ -696,26 +918,6 @@ func use_pantry() -> void:
 		say("You eat a ration. Pantry: %d left." % food_stock)
 	elif stored == 0:
 		say("Not hungry. Pantry: %d rations." % food_stock)
-
-func use_water_tank() -> void:
-	var added := 0.0
-	for id in ["water_bottle", "water_jug"]:
-		while true:
-			var w := take_from(inventory, id)
-			if w.is_empty():
-				break
-			bunker_contam += float(w["contam"]) * 0.5
-			added += float(info(w)["litres"])
-	if added > 0.0:
-		water += added
-		say("Poured %.0f L into the tank. Tank: %.0f L." % [added, water])
-		inventory_changed.emit()
-	if thirst < 85.0 and water >= 0.5:
-		water -= 0.5
-		thirst = minf(thirst + 35.0, 100.0)
-		say("You drink. Tank: %.1f L." % water)
-	elif added == 0.0:
-		say("Not thirsty. Tank: %.0f L." % water)
 
 
 # ---------------------------------------------------------------- decontamination (GDD §5)
@@ -739,10 +941,13 @@ func decon_water_cost(plan: Array) -> float:
 
 func apply_decon(plan: Array) -> void:
 	var cost := decon_water_cost(plan)
+	if not machine_working("water"):
+		say("The decon pump won't run: water system %s." % machine_status("water").to_lower())
+		return
 	if water < cost:
 		say("Not enough water for this cycle (%.0f L needed, %.0f L in the tank)." % [cost, water])
 		return
-	water -= cost
+	_draw_water(cost)
 	var kept: Array = []
 	var washed := 0
 	var quarantined := 0
@@ -783,25 +988,36 @@ func apply_decon(plan: Array) -> void:
 
 # ---------------------------------------------------------------- labels & reports
 
-func label_generator() -> String:
-	return "Generator — %s, fuel %.1f L, condition %d%%  [refuel / service]" % ["running" if power_on else "OFF", fuel, int(gen_condition)]
+func machine_label(m: String) -> String:
+	return "%s — %s  [inspect]" % [String(MDB.MACHINES[m]["name"]), machine_status(m).to_lower()]
 
-func label_air() -> String:
-	return "Air filtration — cartridge %.0f h, CO2 %d%%  [replace cartridge]" % [air_cartridge_hours, int(co2)]
+func label_breakers() -> String:
+	var on: Array[String] = []
+	for c in MDB.CIRCUIT_ORDER:
+		if breakers[c]:
+			on.append(String(MDB.CIRCUITS[c]["name"]).to_lower())
+	return "Breaker panel — on: %s  [inspect]" % (", ".join(PackedStringArray(on)) if not on.is_empty() else "nothing")
 
 func label_pantry() -> String:
 	return "Pantry — %d rations  [store food / eat]" % food_stock
-
-func label_water() -> String:
-	return "Water tank — %.0f L  [fill / drink]" % water
 
 func status_report() -> String:
 	var lines: Array[String] = []
 	lines.append("BUNKER STATUS — %s" % clock_text())
 	lines.append("")
-	lines.append("Generator   %s | fuel %.1f L (~%.0f h) | condition %d%%" % ["ON " if power_on else "OFF", fuel, fuel / FUEL_PER_HOUR, int(gen_condition)])
-	lines.append("Air         cartridge %.0f h | CO2 %d%%" % [air_cartridge_hours, int(co2)])
-	lines.append("Water tank  %.0f L" % water)
+	lines.append("Generator   %-12s fuel %.1f / %.0f L (~%.0f h)" % [machine_status("generator"), fuel, FUEL_TANK_MAX, fuel / fuel_use_per_hour()])
+	lines.append("Battery     %-12s %d %% (cells %d %%)" % [machine_status("battery"), int(battery), int(part("battery", "cells"))])
+	lines.append("Air         %-12s CO2 %d %%" % [machine_status("air"), int(co2)])
+	lines.append("Water       %-12s %.0f / %.0f L%s" % [machine_status("water"), water, WATER_TANK_MAX, "" if water_safe() else "  UNPURIFIED"])
+	var worst := 101.0
+	var worst_name := ""
+	for m in parts:
+		for pid in parts[m]:
+			if part(m, pid) < worst:
+				worst = part(m, pid)
+				worst_name = "%s (%s)" % [String(MDB.MACHINES[m]["parts"][pid]["name"]), String(MDB.MACHINES[m]["name"]).to_lower()]
+	lines.append("Most worn   %s %d %%" % [worst_name, int(worst)])
+	lines.append("Signature   %s" % ["LOW", "MEDIUM", "HIGH"][clampi(int(signature * 3.0), 0, 2)])
 	lines.append("Pantry      %d rations" % food_stock)
 	lines.append("Living area contamination  %.2f" % bunker_contam)
 	lines.append("Storage locker %d items | Quarantine %d items" % [locker.size(), quarantine.size()])

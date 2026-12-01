@@ -126,6 +126,25 @@ Intent: night trips are possible but you choose between seeing and being seen.
 
 Autosave on returning to the bunker and after sleeping; F5 quicksave, F9 load. One save slot. **Death erases the save** (permadeath, GDD §13.3). The world is rebuilt from the run's seed and only what changed is stored: container contents, ghouls (position, health, dead), ground piles, the blast door, plus all player and bunker state.
 
-## 11. Phase 0 kill test
+## 11. Bunker machines (GDD §4)
+
+Every machine has wear parts (0–100 %). A part at 0 % stops its machine. Parts can only be replaced with salvaged spares, never repaired to new (never-closed-loop rule, GDD §4.4). Below 30 % a part's spare goes on the shopping list. Numbers live in `scripts/machine_db.gd`.
+
+| Machine | Parts (wear while working) | Notes |
+|---|---|---|
+| Generator | spark plug 1.0 %/h · fuel filter 0.6 %/h · main bearing 0.3 %/h | Fuel tank 40 L; burns 0.4 L/h, up to +50 % with a clogged filter. Bearing < 25 %: louder (signature) and other parts wear 30 % faster. Must be **stopped** to replace parts. Charges the battery 25 %/h. |
+| Air filtration | HEPA cartridge 1.39 %/h (72 h) · fan motor 0.25 %/h · fan belt 0.7 %/h | Needs the AIR circuit. Not working → CO2 +5 %/h. |
+| Water system | pump seal 0.15 %/litre · membrane 0.25 %/litre | Tank 200 L. Needs the WATER circuit to drink or run decon. Dead membrane = unpurified water (+3 mSv per drink). |
+| Battery bank | cells 0.08 %/h while discharging | Max charge = cell condition. Carries the circuits when the generator is off. |
+
+**Breakers** (draw on battery): lights 3 %/h, air 6 %/h, water 3 %/h. All on = 12 %/h ≈ 7.5 h from full.
+
+**Starting state:** spark plug 55 %, fuel filter 70 %, bearing 80 %, HEPA 42 %, fan belt 60 %, membrane 70 %, seal 65 %; 14 L fuel; spare spark plug and fuel can in the locker. The first fuel crisis comes ~day 2, the first worn part ~day 3.
+
+**Radio receiver** (starts in the locker): carried outside, bunker alerts arrive as `[RADIO]` messages. Without it they're logged and read out when you get back ("While you were out…").
+
+**Signature** (0–1): generator running 0.45, +0.25 with a dying bearing, lights on 0.3. At night it draws ghouls within 25 m × signature to prowl around the blockhouse every 6 s. Visible as exhaust smoke from the stack and light up the stairwell. Stop the generator and kill the lights to go dark (and live on battery).
+
+## 12. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

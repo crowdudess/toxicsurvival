@@ -21,7 +21,9 @@ Everything is built from code with primitive shapes. There is no imported art ye
 
 **Run:** open the folder in Godot 4.3 or newer (Forward+ renderer) and press F5.
 
-**Tests:** `godot --headless --path . -s res://tools/test_save_and_paths.gd` (save/load round trip + ghoul pathfinding; exit code 0 = pass).
+**Tests** (exit code 0 = pass):
+- `godot --headless --path . -s res://tools/test_save_and_paths.gd`: save/load round trip and ghoul pathfinding
+- `godot --headless --path . -s res://tools/test_bunker_systems.gd`: machine wear, fuel, battery, breakers, water, radio, signature
 
 **Controls**
 
@@ -48,7 +50,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 2. Walk west through the decon chamber to the entry room and take the **stairs** (E). You come up inside the **blockhouse**; its roof hides while you're inside. Open the **blast door** (E) and go out.
 3. Avoid or fight the **ghouls**. They wander near their nests, hear footsteps (sprinting is loud, gunshots very loud), see further at night, and are radioactive up close. Their hits can crack your mask. Scavenge the houses, garages, clinic (contaminated) and industrial site (hot) before your filter runs out. Building roofs hide when you walk in.
 4. Come back into the blockhouse and take the stairs down (E). The living-area door is **locked while you're dirty**: use the **decontamination shower** (it costs water). The door unlocks automatically when the cycle ends.
-5. Refuel the **generator**, fill the **water tank** and stock the **pantry**.
+5. Press E on any machine to inspect it: tank gauges, every part's condition (green → red) and hours left, and Replace buttons for spares you carry. Keep the **generator** fuelled (stop it to change parts), watch the **battery bank**, use the **breaker panel** to stretch the battery, fill the **water system** and stock the **pantry**. Take the **radio** from the locker so you hear bunker alerts outside.
 6. The generator runs dry around day 2 if you ignore it. Watch what fails after that.
 
 ## Project layout
@@ -57,6 +59,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 scenes/main.tscn          entry scene (just runs scripts/main.gd)
 scripts/game.gd           autoload: all state + simulation (bunker, needs, dose, decon)
 scripts/item_db.gd        items and loot tables (data only)
+scripts/machine_db.gd     bunker machines, wear parts and circuits (data only)
 scripts/main.gd           builds world/camera/UI, routes input, per-frame exposure
 scripts/world_builder.gd  procedural grey-box bunker + surface
 scripts/player.gd         movement, timed actions

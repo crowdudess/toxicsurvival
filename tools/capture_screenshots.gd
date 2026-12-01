@@ -40,6 +40,25 @@ func _run() -> void:
 	_teleport(o + Vector3(8.0, 0.1, 0.5))
 	await _shot("03_bunker_machine_room")
 
+	# 3b. Machine panels: worn parts show the green -> red bars and the tank gauges
+	game.parts["generator"]["spark_plug"] = 18.0
+	game.parts["generator"]["fuel_filter"] = 47.0
+	game.parts["generator"]["bearing"] = 83.0
+	game.parts["water"]["membrane"] = 9.0
+	game.inventory.append(game.make_item("spark_plug"))
+	game.inventory.append(game.make_item("fuel_can"))
+	game.fuel = 23.5
+	game.water = 64.0
+	main.hud.open_machine("generator", null)
+	await _shot("13_machine_generator")
+	main.hud.open_machine("water", null)
+	await _shot("14_machine_water")
+	game.breakers["water"] = false
+	main.hud.open_machine("breakers", null)
+	await _shot("15_breaker_panel")
+	game.breakers["water"] = true
+	main.hud.close_all()
+
 	# 4. Status board
 	main.hud.show_board()
 	await _shot("04_status_board")
@@ -82,6 +101,10 @@ func _run() -> void:
 	main.player.rotation.y = PI * 0.75
 	await _shot("12_surface_night_flashlight")
 	game.flashlight_on = false
+	# Night: the bunker's signature — exhaust from the stack, light glowing up the stairwell
+	_teleport(Vector3(9.5, 0.1, -3.0))
+	await _wait(150)
+	await _shot("16_blockhouse_night_signature")
 	game.game_minutes = 9.0 * 60.0 + 50.0
 
 	# 10. Back below: decon chamber with a dirty haul
@@ -124,6 +147,8 @@ func _nearest_container():
 
 func _wait(frames: int) -> void:
 	for i in frames:
+		if game:
+			game.health = 100.0      # the capture walks into ghoul nests; keep the player alive
 		await process_frame
 
 

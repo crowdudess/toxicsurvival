@@ -310,11 +310,13 @@ func build_bunker(main: Node) -> Dictionary:
 	box(o + Vector3(-3.0, 0, 3.6), Vector3(0.6, 0.9, 0.6), Color(0.32, 0.28, 0.25))            # radio set
 
 	# --- Machine room
-	interactable(o + Vector3(8, 0, -3.8), "Generator", Callable(Game, "refuel_or_service"), Vector3(2.2, 1.4, 1.2), Color(0.32, 0.42, 0.30), Callable(Game, "label_generator"))
-	interactable(o + Vector3(8, 0, 3.9), "Air filtration", Callable(Game, "replace_air_cartridge"), Vector3(1.6, 1.2, 0.9), Color(0.60, 0.62, 0.60), Callable(Game, "label_air"))
-	interactable(o + Vector3(11, 0, 0), "Water tank", Callable(Game, "use_water_tank"), Vector3(1.4, 1.2, 2.4), Color(0.36, 0.50, 0.62), Callable(Game, "label_water"))
+	# Every machine opens the inspection panel (main.open_machine -> ui/machine_panel.gd)
+	interactable(o + Vector3(8, 0, -3.8), "Generator", Callable(main, "open_machine").bind("generator"), Vector3(2.2, 1.4, 1.2), Color(0.32, 0.42, 0.30), Callable(Game, "machine_label").bind("generator"))
+	interactable(o + Vector3(8, 0, 3.9), "Air filtration", Callable(main, "open_machine").bind("air"), Vector3(1.6, 1.2, 0.9), Color(0.60, 0.62, 0.60), Callable(Game, "machine_label").bind("air"))
+	interactable(o + Vector3(11, 0, 0), "Water system", Callable(main, "open_machine").bind("water"), Vector3(1.4, 1.2, 2.4), Color(0.36, 0.50, 0.62), Callable(Game, "machine_label").bind("water"))
+	interactable(o + Vector3(5.4, 0, 4.2), "Battery bank", Callable(main, "open_machine").bind("battery"), Vector3(1.8, 1.0, 0.8), Color(0.22, 0.24, 0.22), Callable(Game, "machine_label").bind("battery"))
+	interactable(o + Vector3(10.6, 0, -4.4), "Breaker panel", Callable(main, "open_machine").bind("breakers"), Vector3(1.4, 1.2, 0.4), C_METAL, Callable(Game, "label_breakers"))
 	box(o + Vector3(5.2, 0, -4.4), Vector3(1.0, 1.0, 0.6), Color(0.62, 0.22, 0.15))            # fuel drum
-	box(o + Vector3(10.5, 0, -4.4), Vector3(1.6, 1.2, 0.4), C_METAL)                            # breaker panel
 
 	var lights: Array = []
 	var amber := Color(1.0, 0.78, 0.52)
@@ -330,7 +332,7 @@ func build_bunker(main: Node) -> Dictionary:
 
 # ---------------------------------------------------------------- surface
 
-## Returns {"door_left": Node3D, "door_right": Node3D} — the blast door hinge pivots.
+## Returns {"door_left", "door_right" (hinge pivots), "smoke" (exhaust), "glow" (stairwell light)}.
 func build_surface(main: Node) -> Dictionary:
 	_ground_with_hole(STAIRWELL)
 	for s in [-1.0, 1.0]:
@@ -415,6 +417,29 @@ func _blockhouse(main: Node) -> Dictionary:
 		box(Vector3(sx * 3.2, 0, front_z + 1.0), Vector3(1.6, 0.5, 0.8), Color(0.50, 0.46, 0.34))
 		box(Vector3(sx * 3.2, 0.5, front_z + 1.0), Vector3(1.4, 0.4, 0.7), Color(0.46, 0.42, 0.31), false)
 	cylinder(Vector3(5.6, 0, c.z - 3.5), 0.3, BLOCKHOUSE_H + 1.8, C_METAL)
+	# Signature: exhaust smoke from the stack while the generator runs, light up the stairwell
+	var smoke := CPUParticles3D.new()
+	smoke.amount = 60
+	smoke.lifetime = 5.0
+	smoke.position = Vector3(5.6, BLOCKHOUSE_H + 1.9, c.z - 3.5)
+	smoke.direction = Vector3(0.4, 1, 0.2)
+	smoke.spread = 12.0
+	smoke.initial_velocity_min = 0.8
+	smoke.initial_velocity_max = 1.4
+	smoke.gravity = Vector3(0.35, 0.15, 0.1)
+	smoke.scale_amount_min = 1.0
+	smoke.scale_amount_max = 2.6
+	var puff := QuadMesh.new()
+	puff.size = Vector2(0.7, 0.7)
+	var pm := StandardMaterial3D.new()
+	pm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.albedo_color = Color(0.42, 0.42, 0.40, 0.5)
+	puff.material = pm
+	smoke.mesh = puff
+	root.add_child(smoke)
+	var glow := omni(Vector3(0, 1.2, STAIRWELL.end.y - 1.2), Color(1.0, 0.72, 0.42), 2.2, 7.0)
 	cylinder(Vector3(-8.5, 0, c.z - 4.5), 0.08, 7.0, C_METAL)
 
 	# Two blast door leaves on hinge pivots; main.gd swings them open with a tween
@@ -431,7 +456,7 @@ func _blockhouse(main: Node) -> Dictionary:
 	box(Vector3(-half / 2.0, 0, 0), Vector3(half, BLAST_DOOR_H, 0.25), steel, true, right)
 	box(Vector3(-half / 2.0, 1.2, 0.13), Vector3(half, 0.2, 0.02), C_HAZARD_YELLOW, false, right)
 	trigger(Vector3(0, 0.5, front_z), "", Callable(main, "use_blast_door"), 2.4, Callable(main, "label_blast_door"))
-	return {"door_left": left, "door_right": right}
+	return {"door_left": left, "door_right": right, "smoke": smoke, "glow": glow}
 
 
 func hazard_zone(centre: Vector3, r: float, rad: float, dust: float) -> void:

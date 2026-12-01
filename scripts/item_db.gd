@@ -13,6 +13,14 @@ const ITEMS := {
 	"military_filter": {"name": "Military NBC filter", "weight": 0.35, "porous": true, "kind": "mask_filter", "life": 2.0},
 	"air_cartridge": {"name": "HEPA cartridge",       "weight": 2.0,  "porous": true,  "kind": "air_cartridge"},
 	"spark_plug":    {"name": "Spark plug",           "weight": 0.1,  "porous": false, "kind": "part"},
+	"fuel_filter":   {"name": "Fuel filter",          "weight": 0.3,  "porous": true,  "kind": "part"},
+	"bearing":       {"name": "Bearing",              "weight": 0.6,  "porous": false, "kind": "part"},
+	"fan_motor":     {"name": "Fan motor",            "weight": 2.5,  "porous": false, "kind": "part"},
+	"fan_belt":      {"name": "Fan belt",             "weight": 0.2,  "porous": false, "kind": "part"},
+	"pump_seal":     {"name": "Pump seal kit",        "weight": 0.1,  "porous": false, "kind": "part"},
+	"membrane":      {"name": "Filter membrane",      "weight": 0.4,  "porous": true,  "kind": "part"},
+	"battery_cell":  {"name": "Battery cells (set)",  "weight": 6.0,  "porous": false, "kind": "part"},
+	"radio":         {"name": "Radio receiver",       "weight": 0.6,  "porous": false, "kind": "tool"},
 	"circuit_board": {"name": "Circuit board",        "weight": 0.3,  "porous": false, "kind": "part"},
 	"bandage":       {"name": "Bandage",              "weight": 0.1,  "porous": true,  "kind": "med"},
 	"scrap":         {"name": "Scrap metal",          "weight": 2.0,  "porous": false, "kind": "material"},
@@ -30,10 +38,10 @@ const ITEMS := {
 
 ## [item_id, weight] pairs per building type.
 const LOOT_TABLES := {
-	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1], ["improvised_filter", 2], ["battery", 2]],
-	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["improvised_filter", 1], ["ammo_box", 1], ["battery", 2]],
-	"clinic":     [["bandage", 4], ["mask_filter", 3], ["military_filter", 1], ["air_cartridge", 1], ["water_bottle", 2], ["battery", 1]],
-	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1], ["military_filter", 1], ["battery", 1]],
+	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1], ["improvised_filter", 2], ["battery", 2], ["pump_seal", 1]],
+	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["improvised_filter", 1], ["ammo_box", 1], ["battery", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1]],
+	"clinic":     [["bandage", 4], ["mask_filter", 3], ["military_filter", 1], ["air_cartridge", 1], ["water_bottle", 2], ["battery", 1], ["membrane", 1]],
+	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1], ["military_filter", 1], ["battery", 1], ["bearing", 2], ["fan_motor", 1], ["pump_seal", 2], ["membrane", 1], ["battery_cell", 1]],
 	"ghoul":      [["cloth", 3], ["ration", 1], ["improvised_filter", 1], ["ammo_box", 1], ["bandage", 1], ["battery", 1]],
 }
 

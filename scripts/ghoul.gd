@@ -33,6 +33,7 @@ var _flash := 0.0
 var _mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 var _agent: NavigationAgent3D
+var _shriek_cd := 0.0
 var _nav_target := Vector3(INF, INF, INF)
 
 
@@ -145,10 +146,14 @@ func _physics_process(delta: float) -> void:
 	to_player.y = 0.0
 	var dist := to_player.length()
 
-	# Perception
+	# Perception. Beyond its leash a ghoul only re-engages if you're right on top of it,
+	# otherwise it would flip between "chase" and "return" every frame.
+	_shriek_cd = maxf(_shriek_cd - delta, 0.0)
 	var sight := SIGHT_NIGHT if night else SIGHT_DAY
-	if dist < 2.5 or (dist < sight and _can_see()):
-		if state != "chase":
+	var past_leash := global_position.distance_to(home) > LEASH
+	if dist < 2.5 or (dist < sight and not past_leash and _can_see()):
+		if state != "chase" and _shriek_cd <= 0.0:
+			_shriek_cd = 10.0
 			Game.say("Something shrieks nearby.")
 			Sfx.play("ghoul_shriek", global_position + Vector3(0, 1.4, 0), 0.0, 0.15)
 		state = "chase"
@@ -159,7 +164,9 @@ func _physics_process(delta: float) -> void:
 			state = "alert"
 			_goal = target.global_position
 			_timer = 4.0
-	if state != "return" and global_position.distance_to(home) > LEASH:
+	if state != "return" and state != "chase" and past_leash:
+		state = "return"
+	elif state == "chase" and past_leash and dist >= 2.5:
 		state = "return"
 
 	var speed := 0.0
