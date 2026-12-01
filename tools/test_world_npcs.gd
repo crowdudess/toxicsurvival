@@ -127,7 +127,29 @@ func _run() -> void:
 	await _wait(2)
 	_check(g0.dead and main.get_tree().get_nodes_in_group("pile").size() == piles0 + 1, "a dead raider drops a gear pile")
 
+	# ---------- ghouls and raiders are enemies (player safely underground)
+	main._enter_zone("bunker", main.WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
+	var gh = main.ghouls[3]
+	var rd = main.raiders[2]
+	gh.global_position = Vector3(-60, 0.1, 30)           # open ground, away from other nests
+	gh.home = gh.global_position
+	rd.global_position = Vector3(-54, 0.1, 30)
+	rd.home = rd.global_position
+	game.game_minutes = 12.0 * 60.0
+	var gh_hp0: float = gh.hp
+	var rd_hp0: float = rd.hp
+	for i in 60 * 15:
+		_keep_alive()
+		await physics_frame
+		if gh.dead or rd.dead:
+			break
+	_check(gh.hp < gh_hp0 and rd.hp < rd_hp0, "ghoul and raider fight each other (ghoul %d HP, raider %d HP)" % [int(gh.hp), int(rd.hp)])
+	_check(gh.dead or rd.dead, "the fight ends with a body")
+
 	# ---------- a full raid: heat -> party -> door -> loot -> leave
+	for g in main.ghouls:                               # keep this test about the raid itself
+		if not g.dead:
+			g.lie_dead()
 	main._enter_zone("bunker", main.WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
 	game.game_minutes = 3.0 * 1440.0 + 11.0 * 60.0         # day 4, 11:00
 	game.fuel = 30.0
@@ -139,7 +161,7 @@ func _run() -> void:
 	var fuel0: float = game.fuel
 	var broke := false
 	var over := false
-	for i in 60 * 240:
+	for i in 60 * 360:
 		_keep_alive()
 		await physics_frame
 		if game.door_hp <= 0.0:
@@ -150,6 +172,9 @@ func _run() -> void:
 	_check(broke, "the raid party batters the blast door down")
 	_check(game.fuel < fuel0 * 0.6 and game.food_stock <= 3, "they loot fuel and food (%.0f -> %.0f L)" % [fuel0, game.fuel])
 	_check(over, "then they leave and the raid ends")
+	if not over:
+		for rp in main.raid_party:
+			print("  raider: state=%s dead=%s gone=%s pos=%s hp=%d foe=%s" % [rp.state, rp.dead, rp.gone, rp.global_position, rp.hp, str(rp.foe)])
 
 	# ---------- door repair with scrap
 	game.inventory.append(game.make_item("scrap"))

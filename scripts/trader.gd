@@ -24,6 +24,9 @@ var hp := 60.0
 var dead := false
 var gone := false
 
+var _stuck := 0.0
+var _side_left := 0.0
+var _side_dir := Vector3.ZERO
 var _agent: NavigationAgent3D
 var _nav_target := Vector3(INF, INF, INF)
 var _rng := RandomNumberGenerator.new()
@@ -163,10 +166,15 @@ func _physics_process(delta: float) -> void:
 			wait_left = WAIT_HOURS
 			Game.trader_arrived(NAME, stop_name())
 	var speed := SPEED * (2.0 if hostile else 1.0)
+	if _side_left > 0.0 and dir != Vector3.ZERO:
+		_side_left -= delta
+		dir = _side_dir
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
 	velocity.y = 0.0 if is_on_floor() else velocity.y - 20.0 * delta
+	var before := global_position
 	move_and_slide()
+	_unstick(dir, speed, before, delta)
 	if dir != Vector3.ZERO:
 		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), clampf(6.0 * delta, 0.0, 1.0))
 
@@ -188,3 +196,17 @@ func _dir_to(p: Vector3) -> Vector3:
 	if n.length() < 0.05:
 		n = v
 	return n.normalized()
+
+
+## If pushing but not moving (a wreck on the road, a crowd at a doorway), side-step for a moment.
+func _unstick(dir: Vector3, speed: float, before: Vector3, delta: float) -> void:
+	if speed <= 0.0 or dir == Vector3.ZERO or _side_left > 0.0:
+		return
+	if global_position.distance_to(before) < speed * delta * 0.25:
+		_stuck += delta
+		if _stuck > 0.4:
+			_stuck = 0.0
+			_side_dir = Vector3(-dir.z, 0, dir.x) * (1.0 if randf() < 0.5 else -1.0)
+			_side_left = 0.8
+	else:
+		_stuck = 0.0

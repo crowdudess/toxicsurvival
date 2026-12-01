@@ -34,11 +34,14 @@ var _mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 var _agent: NavigationAgent3D
 var _shriek_cd := 0.0
+var foe = null                      # what it's hunting right now: the player or a raider
+var _pick_t := 0.0
 var _nav_target := Vector3(INF, INF, INF)
 
 
 func _ready() -> void:
 	add_to_group("hittable")
+	add_to_group("ghoul")
 	_rng.randomize()
 	home = global_position
 	_goal = home
@@ -93,9 +96,10 @@ func hear(pos: Vector3) -> void:
 	_timer = 4.0
 
 
-func hit(amount: float) -> void:
+func hit(amount: float, attacker: Node3D = null) -> void:
 	if dead:
 		return
+	foe = attacker if attacker != null else target
 	hp -= amount
 	_flash = 0.15
 	Sfx.play("hit", global_position + Vector3(0, 1.0, 0), 0.0, 0.15)
@@ -137,38 +141,60 @@ func _physics_process(delta: float) -> void:
 		_flash -= delta
 		_mat.emission = Color(1, 1, 1) if _flash > 0.0 else Color(0.35, 0.9, 0.3)
 		_mat.emission_energy_multiplier = 1.5 if _flash > 0.0 else 0.15
-	if Game.dead or Game.zone != "surface":
+	if Game.dead:
 		velocity = Vector3.ZERO
 		return
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
-
-	var night := Game.is_night()
-	var to_player := target.global_position - global_position
-	to_player.y = 0.0
-	var dist := to_player.length()
-
-	# Perception. Beyond its leash a ghoul only re-engages if you're right on top of it,
-	# otherwise it would flip between "chase" and "return" every frame.
 	_shriek_cd = maxf(_shriek_cd - delta, 0.0)
+	var night := Game.is_night()
 	var sight := SIGHT_NIGHT if night else SIGHT_DAY
 	var past_leash := global_position.distance_to(home) > LEASH
-	if dist < 2.5 or (dist < sight and not past_leash and _can_see()):
-		if state != "chase" and _shriek_cd <= 0.0:
-			_shriek_cd = 10.0
-			Game.say("Something shrieks nearby.")
-			Sfx.play("ghoul_shriek", global_position + Vector3(0, 1.4, 0), 0.0, 0.15)
-		state = "chase"
-		_lose_timer = 4.0
-	elif state == "chase":
-		_lose_timer -= delta
-		if _lose_timer <= 0.0:
-			state = "alert"
-			_goal = target.global_position
-			_timer = 4.0
+
+	# Pick what to hunt: the player or a raider, whichever is closest and noticed.
+	_pick_t -= delta
+	if _pick_t <= 0.0:
+		_pick_t = 0.4
+		var best: Node3D = null
+		var best_d := INF
+		for cand in _candidates():
+			var d := global_position.distance_to(cand.global_position)
+			if d < best_d and (d < 2.5 or (d < sight and not past_leash and _can_see(cand))):
+				best = cand
+				best_d = d
+		if best != null:
+			if state != "chase" and _shriek_cd <= 0.0:
+				_shriek_cd = 10.0
+				if best == target:
+					Game.say("Something shrieks nearby.")
+				Sfx.play("ghoul_shriek", global_position + Vector3(0, 1.4, 0), 0.0, 0.15)
+			foe = best
+			state = "chase"
+			_lose_timer = 4.0
+	if foe != null and not _valid(foe):
+		foe = null
+
+	var to_foe := Vector3.ZERO
+	var dist := INF
+	if foe != null:
+		to_foe = foe.global_position - global_position
+		to_foe.y = 0.0
+		dist = to_foe.length()
+
+	if state == "chase":
+		if foe == null:
+			state = "idle"
+		elif dist >= 2.5 and not (dist < sight and _can_see(foe)):
+			_lose_timer -= delta
+			if _lose_timer <= 0.0:
+				state = "alert"
+				_goal = foe.global_position
+				_timer = 4.0
+				foe = null
 	if state != "return" and state != "chase" and past_leash:
 		state = "return"
 	elif state == "chase" and past_leash and dist >= 2.5:
 		state = "return"
+		foe = null
 
 	var speed := 0.0
 	var dir := Vector3.ZERO
@@ -192,10 +218,10 @@ func _physics_process(delta: float) -> void:
 			if dist <= ATTACK_RANGE:
 				speed = 0.0
 				_try_attack()
-			elif dist < 3.0 and _can_see():
-				dir = to_player / dist           # close and in sight: lunge straight at you
+			elif dist < 3.0 and _can_see(foe):
+				dir = to_foe / dist              # close and in sight: lunge straight at it
 			else:
-				dir = _nav_dir(target.global_position)
+				dir = _nav_dir(foe.global_position)
 		"return":
 			speed = ALERT_SPEED
 			dir = _dir_to(home)
@@ -220,9 +246,28 @@ func _physics_process(delta: float) -> void:
 				_side_left = 0.8
 		else:
 			_stuck = 0.0
-	var face := dir if dir != Vector3.ZERO else (to_player / maxf(dist, 0.01) if state == "chase" else Vector3.ZERO)
+	var face := dir if dir != Vector3.ZERO else (to_foe / maxf(dist, 0.01) if state == "chase" and foe != null else Vector3.ZERO)
 	if face != Vector3.ZERO:
 		rotation.y = lerp_angle(rotation.y, atan2(face.x, face.z), clampf(8.0 * delta, 0.0, 1.0))
+
+
+## Living things a ghoul will hunt: the player (when on the surface) and raiders.
+func _candidates() -> Array:
+	var out: Array = []
+	if Game.zone == "surface":
+		out.append(target)
+	for r in get_tree().get_nodes_in_group("raider"):
+		if _valid(r):
+			out.append(r)
+	return out
+
+
+func _valid(n) -> bool:
+	if not is_instance_valid(n):
+		return false
+	if n == target:
+		return Game.zone == "surface" and not Game.dead
+	return not n.dead and not n.gone
 
 
 ## Direction toward `p` along the navmesh; arrived (< 0.6 m) returns ZERO.
@@ -248,18 +293,21 @@ func _nav_dir(p: Vector3) -> Vector3:
 	return v.normalized()
 
 
-func _can_see() -> bool:
+func _can_see(who: Node3D) -> bool:
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.4, 0), target.global_position + Vector3(0, 1.2, 0))
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.4, 0), who.global_position + Vector3(0, 1.2, 0))
 	q.exclude = [get_rid()]
 	var hit := space.intersect_ray(q)
-	return hit.is_empty() or hit["collider"] == target
+	return hit.is_empty() or hit["collider"] == who
 
 
 func _try_attack() -> void:
 	if _attack_cd > 0.0:
 		return
 	_attack_cd = ATTACK_COOLDOWN
+	if foe != target:
+		foe.hit(_rng.randf_range(8.0, 14.0), self)       # raiders get torn up too
+		return
 	Sfx.play("hit", null, -3.0, 0.2)
 	Game.damage(_rng.randf_range(8.0, 14.0), "Torn apart by a ghoul.")
 	if Game.mask_filter > 0.0 and _rng.randf() < 0.3:

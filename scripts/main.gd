@@ -564,7 +564,8 @@ func _ghoul_rad(pos: Vector3) -> float:
 
 
 func _on_ghoul_died(g: Node3D) -> void:
-	Game.say("The ghoul goes still. Its remains are hot.")
+	if _near_player(g, 40.0):
+		Game.say("The ghoul goes still. Its remains are hot.")
 	var items: Array = []
 	for id in DB.roll("ghoul", randi_range(0, 2), builder.rng):
 		items.append(Game.make_item(id, randf_range(0.55, 0.9)))
@@ -798,7 +799,8 @@ func load_game() -> void:
 # ---------------------------------------------------------------- raiders, raids, trader
 
 func _on_raider_died(r: Node3D) -> void:
-	Game.say("The raider drops.")
+	if _near_player(r, 40.0):
+		Game.say("The raider drops.")
 	var items: Array = []
 	for id in DB.roll("raider", randi_range(2, 4), builder.rng):
 		items.append(Game.make_item(id, randf_range(0.0, 0.08)))
@@ -895,6 +897,10 @@ func _update_world_bits(delta: float) -> void:
 	var wv := Game.wind_vec()
 	_ash.direction = Vector3(wv.x * (0.3 + Game.wind_strength), -1.0, wv.y * (0.3 + Game.wind_strength))
 	_ash.gravity = Vector3(wv.x, -0.3, wv.y) * (0.2 + Game.wind_strength * 1.5)
+
+
+func _near_player(n: Node3D, r: float) -> bool:
+	return Game.zone == "surface" and n.global_position.distance_to(player.global_position) < r
 
 
 func _is_indoors() -> bool:

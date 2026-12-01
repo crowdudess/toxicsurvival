@@ -43,10 +43,16 @@ var _nav_target := Vector3(INF, INF, INF)
 var _mat: StandardMaterial3D
 var _flash := 0.0
 var _rng := RandomNumberGenerator.new()
+var _stuck := 0.0
+var _side_left := 0.0
+var _side_dir := Vector3.ZERO
+var foe = null                      # current enemy: the player or a ghoul
+var _pick_t := 0.0
 
 
 func _ready() -> void:
 	add_to_group("hittable")
+	add_to_group("raider")
 	_rng.randomize()
 	if home == Vector3.ZERO:
 		home = global_position
@@ -117,9 +123,11 @@ func hear(pos: Vector3) -> void:
 	_timer = 6.0
 
 
-func hit(amount: float) -> void:
+func hit(amount: float, attacker: Node3D = null) -> void:
 	if dead:
 		return
+	if state != "flee":
+		foe = attacker if attacker != null else target
 	hp -= amount
 	_flash = 0.15
 	Sfx.play("hit", global_position + Vector3(0, 1.0, 0), 0.0, 0.15)
@@ -132,7 +140,7 @@ func hit(amount: float) -> void:
 	elif state != "flee":
 		state = "combat"
 		_lose_timer = 8.0
-		_last_seen = target.global_position
+		_last_seen = foe.global_position
 
 
 func _die() -> void:
@@ -171,20 +179,28 @@ func _physics_process(delta: float) -> void:
 	_fire_cd = maxf(_fire_cd - delta, 0.0)
 
 	var night := Game.is_night()
-	var player_here: bool = Game.zone == "surface"
-	var to_p := target.global_position - global_position
-	to_p.y = 0.0
-	var dist := to_p.length()
 
-	# Perception: flashlight at night makes you visible from far away
-	if player_here and state != "flee":
-		var sight := SIGHT_NIGHT if night and not Game.flashlight_lit() else SIGHT_DAY
-		if dist < 3.0 or (dist < sight and _can_see()):
-			if state != "combat":
-				Game.say("Shouting — raiders have spotted you!")
-			state = "combat"
-			_lose_timer = 8.0
-			_last_seen = target.global_position
+	# Perception: you first (a flashlight at night gives you away), otherwise any ghoul closing in
+	if state != "flee":
+		_pick_t -= delta
+		if _pick_t <= 0.0:
+			_pick_t = 0.4
+			var seen = _spot(night)
+			if seen != null:
+				if seen == target and (state != "combat" or foe != target):
+					Game.say("Shouting — raiders have spotted you!")
+				foe = seen
+				state = "combat"
+				_lose_timer = 8.0
+				_last_seen = foe.global_position
+	if foe != null and not _valid(foe):
+		foe = null
+	var to_p := Vector3.ZERO
+	var dist := INF
+	if foe != null:
+		to_p = foe.global_position - global_position
+		to_p.y = 0.0
+		dist = to_p.length()
 
 	var speed := 0.0
 	var dir := Vector3.ZERO
@@ -215,12 +231,12 @@ func _physics_process(delta: float) -> void:
 				if _timer <= 0.0:
 					state = _default_state()
 		"combat":
-			if not player_here:
+			if foe == null:
 				state = _default_state()
 			else:
-				var in_sight := dist < FIRE_RANGE and _can_see()
+				var in_sight := dist < FIRE_RANGE and _can_see(foe)
 				if in_sight:
-					_last_seen = target.global_position
+					_last_seen = foe.global_position
 					_lose_timer = 8.0
 					_shoot(dist)
 					# step sideways now and then instead of standing still
@@ -262,12 +278,17 @@ func _physics_process(delta: float) -> void:
 				visible = false
 				collision_layer = 0
 
+	if _side_left > 0.0:
+		_side_left -= delta
+		dir = _side_dir
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
 	velocity.y = 0.0 if is_on_floor() else velocity.y - 20.0 * delta
+	var before := global_position
 	move_and_slide()
+	_unstick(dir, speed, before, delta)
 	var face := dir
-	if state == "combat" and dist > 0.1:
+	if state == "combat" and foe != null and dist > 0.1:
 		face = to_p / dist
 	if face != Vector3.ZERO:
 		rotation.y = lerp_angle(rotation.y, atan2(face.x, face.z), clampf(8.0 * delta, 0.0, 1.0))
@@ -286,6 +307,7 @@ func _default_state() -> String:
 func _at_door(delta: float) -> void:
 	if main._door_open or Game.door_hp <= 0.0:
 		main.raid_breach()
+		state = "leave"                  # late arrivals don't wait around at a looted door
 		return
 	_bang_cd -= delta
 	if _bang_cd <= 0.0:
@@ -297,6 +319,9 @@ func _shoot(dist: float) -> void:
 	if _fire_cd > 0.0:
 		return
 	_fire_cd = FIRE_COOLDOWN * _rng.randf_range(0.8, 1.3)
+	if foe != target:
+		_shoot_ghoul(dist)
+		return
 	var chance := 0.85 - dist / 30.0
 	if main.player.is_moving:
 		chance -= 0.2
@@ -318,12 +343,52 @@ func _shoot(dist: float) -> void:
 	main._tracer(from, to)
 
 
-func _can_see() -> bool:
+func _shoot_ghoul(dist: float) -> void:
+	var from := global_position + Vector3(0, 1.3, 0)
+	var to: Vector3 = foe.global_position + Vector3(0, 1.0, 0)
+	Sfx.play("gunshot", from, -2.0, 0.1)
+	main._noise(global_position, 35.0)
+	var chance := clampf(0.9 - dist / 30.0 - (0.1 if Game.is_night() else 0.0), 0.2, 0.9)
+	if _rng.randf() < chance:
+		foe.hit(_rng.randf_range(16.0, 26.0), self)
+	else:
+		to += Vector3(_rng.randf_range(-1.2, 1.2), _rng.randf_range(-0.5, 0.5), _rng.randf_range(-1.2, 1.2))
+	main._tracer(from, to)
+
+
+## Who this raider notices right now: the player has priority, else the nearest ghoul in range.
+func _spot(night: bool):
+	if Game.zone == "surface" and not Game.dead:
+		var sight := SIGHT_NIGHT if night and not Game.flashlight_lit() else SIGHT_DAY
+		var d := global_position.distance_to(target.global_position)
+		if d < 3.0 or (d < sight and _can_see(target)):
+			return target
+	var best = null
+	var best_d := 14.0 if not night else 9.0
+	for g in get_tree().get_nodes_in_group("ghoul"):
+		if g.dead:
+			continue
+		var dg := global_position.distance_to(g.global_position)
+		if dg < best_d and (dg < 3.0 or _can_see(g)):
+			best = g
+			best_d = dg
+	return best
+
+
+func _valid(n) -> bool:
+	if not is_instance_valid(n):
+		return false
+	if n == target:
+		return Game.zone == "surface" and not Game.dead
+	return not n.dead
+
+
+func _can_see(who: Node3D) -> bool:
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.5, 0), target.global_position + Vector3(0, 1.2, 0))
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.5, 0), who.global_position + Vector3(0, 1.2, 0))
 	q.exclude = [get_rid()]
 	var hit := space.intersect_ray(q)
-	return hit.is_empty() or hit["collider"] == target
+	return hit.is_empty() or hit["collider"] == who
 
 
 func _dir_to(p: Vector3) -> Vector3:
@@ -339,3 +404,17 @@ func _dir_to(p: Vector3) -> Vector3:
 	if n.length() < 0.05:
 		n = v
 	return n.normalized()
+
+
+## If pushing but not moving (a wreck on the road, a crowd at a doorway), side-step for a moment.
+func _unstick(dir: Vector3, speed: float, before: Vector3, delta: float) -> void:
+	if speed <= 0.0 or dir == Vector3.ZERO or _side_left > 0.0:
+		return
+	if global_position.distance_to(before) < speed * delta * 0.25:
+		_stuck += delta
+		if _stuck > 0.4:
+			_stuck = 0.0
+			_side_dir = Vector3(-dir.z, 0, dir.x) * (1.0 if randf() < 0.5 else -1.0)
+			_side_left = 0.8
+	else:
+		_stuck = 0.0
