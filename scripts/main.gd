@@ -330,7 +330,8 @@ func _setup_vision() -> void:
 	_vision_mat.set_shader_parameter("near_radius", VIS_NEAR)
 	_vision_mat.set_shader_parameter("torch_half", VIS_TORCH_HALF)
 	_vision_mat.set_shader_parameter("torch_dist", VIS_TORCH_DIST)
-	_vision_mat.set_shader_parameter("compat", 1.0 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 0.0)
+	# The Compatibility (OpenGL) renderer has no RenderingDevice and stores depth as -1..1
+	_vision_mat.set_shader_parameter("compat", 1.0 if RenderingServer.get_rendering_device() == null else 0.0)
 	var quad := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(2, 2)
