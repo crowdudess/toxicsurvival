@@ -7,9 +7,9 @@ extends PanelContainer
 const UI = preload("res://scripts/ui/ui_util.gd")
 const DB = preload("res://scripts/item_db.gd")
 
-const CATEGORY_ORDER := ["Weapons", "Ammo", "Medical", "Food & water", "Filters & parts", "Materials", "Other"]
+const CATEGORY_ORDER := ["Weapons", "Tools", "Ammo", "Medical", "Food & water", "Filters & parts", "Materials", "Other"]
 const KIND_CATEGORY := {
-	"melee": "Weapons", "gun": "Weapons", "ammo": "Ammo", "med": "Medical",
+	"melee": "Weapons", "gun": "Weapons", "tool": "Tools", "battery": "Tools", "ammo": "Ammo", "med": "Medical",
 	"food": "Food & water", "water": "Food & water",
 	"mask_filter": "Filters & parts", "air_cartridge": "Filters & parts", "part": "Filters & parts", "fuel": "Filters & parts",
 	"material": "Materials", "comfort": "Other",
@@ -253,6 +253,12 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 			return UI.small_button("Use", Callable(self, "_timed").bind("Dressing the wound", 3.0, Callable(Game, "consume_item").bind(item)))
 		"mask_filter":
 			return UI.small_button("Fit", Callable(main.player, "try_swap_filter").bind(item))
+		"tool":
+			if id == "flashlight":
+				return UI.small_button("Off" if Game.flashlight_lit() else "On", Callable(self, "_toggle_torch"))
+		"battery":
+			if Game.has_flashlight():
+				return UI.small_button("Load", Callable(self, "_timed").bind("Swapping batteries", 2.0, Callable(Game, "replace_battery").bind(item)))
 		"ammo":
 			if Game.equipped == "pistol" and Game.weapon_ready():
 				return UI.small_button("Reload", Callable(self, "_timed").bind("Reloading", 1.8, Callable(Game, "reload_pistol")), 66)
@@ -260,6 +266,11 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 
 
 # ---------------------------------------------------------------- actions
+
+func _toggle_torch() -> void:
+	Game.toggle_flashlight()
+	_dirty = true
+
 
 func _timed(label: String, seconds: float, done: Callable) -> void:
 	main.player.start_action(label, seconds, done)

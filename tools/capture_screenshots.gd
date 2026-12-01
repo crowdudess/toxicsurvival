@@ -18,10 +18,11 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	game = root.get_node("Game")
+	game.booted = true                 # skip the title screen
 	change_scene_to_file("res://scenes/main.tscn")
 	await _wait(20)
 	main = current_scene
-	game = root.get_node("Game")
 	game.game_minutes = 9.0 * 60.0 + 40.0
 	var o: Vector3 = main.WorldBuilder.BUNKER_ORIGIN
 
@@ -71,6 +72,18 @@ func _run() -> void:
 	_teleport(Vector3(-30.0, 0.1, 26.0))
 	await _shot("09_industrial_hot_zone")
 
+	# 10b. Dusk and night on the surface, flashlight on
+	game.game_minutes = 19.0 * 60.0 + 10.0
+	_teleport(Vector3(10.0, 0.1, 2.0))
+	await _shot("11_surface_dusk")
+	game.game_minutes = 23.0 * 60.0
+	game.flashlight_on = true
+	_teleport(Vector3(14.0, 0.1, -6.5))
+	main.player.rotation.y = PI * 0.75
+	await _shot("12_surface_night_flashlight")
+	game.flashlight_on = false
+	game.game_minutes = 9.0 * 60.0 + 50.0
+
 	# 10. Back below: decon chamber with a dirty haul
 	main._enter_zone("bunker", o + Vector3(-7.4, 0.1, 0.8))
 	game.player_dirty = true
@@ -116,6 +129,7 @@ func _wait(frames: int) -> void:
 
 func _shot(shot_name: String) -> void:
 	game.health = 100.0          # the capture walks into ghoul nests; keep the player alive
+	game.mask_filter = maxf(game.mask_filter, 0.7)
 	await _wait(25)
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()

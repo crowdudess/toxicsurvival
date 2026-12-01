@@ -50,6 +50,13 @@ var _decon_hold := 0.0                              # keeps the automatic door o
 var _locked_warned := false
 var _brightness := 1.0
 var ghouls: Array = []
+var _moon: DirectionalLight3D
+var _torch: SpotLight3D
+var _light_noise_t := 0.0
+var _daylight := 1.0                                 # 0 = night, 1 = noon (surface)
+var _step_dist := 0.0
+var _last_pos := Vector3.ZERO
+var _decon_was_open := false
 var _noise_t := 0.0
 var _hand: MeshInstance3D
 var _hand_kind := "?"
@@ -58,6 +65,10 @@ var _filter_on := true
 
 func _ready() -> void:
 	Game.reset()
+	var save: Dictionary = Game.pending_load
+	Game.pending_load = {}
+	if not save.is_empty():
+		Game.apply_state(save)               # before building: the world uses the saved seed
 	builder = WorldBuilder.new(self)
 	_setup_environment()
 	var door := builder.build_surface(self)
@@ -73,17 +84,27 @@ func _ready() -> void:
 	_spawn_player()
 	_spawn_ghouls()
 	_setup_camera()
+	Sfx.stop_all_loops()
+	Sfx.follow = player
+	Sfx.orient = camera
 	add_child(Geiger.new())
 	hud = Hud.new()
 	hud.main = self
 	add_child(hud)
 	Game.decon_done.connect(_on_decon_done)
-	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
+	_bake_navmesh()
 	_apply_post()
-	Game.say("Day 1. The radio is silent. Check the status board, then gear up.")
-	Game.say("WASD move · Shift sprint · E use · I inventory · F swap filter")
-	Game.say("Click attack · 1 crowbar · 2 pistol · R reload · H bandage")
-	Game.say("[ ] brightness · F2 retro filter")
+	if save.is_empty():
+		_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
+		Game.say("Day 1. The radio is silent. Check the status board, then gear up.")
+		Game.say("WASD move · Shift sprint · E use · I inventory · F swap filter · L flashlight")
+		Game.say("Click attack · 1 crowbar · 2 pistol · R reload · H bandage")
+		Game.say("F5 save · F9 load · [ ] brightness · F2 retro filter")
+	else:
+		_apply_world(save["world"])
+		Game.say("Game loaded. %s." % Game.clock_text())
+	if not Game.booted:
+		hud.show_title()
 
 
 # ---------------------------------------------------------------- setup
@@ -118,6 +139,11 @@ func _setup_environment() -> void:
 	_sun.light_energy = 1.25
 	_sun.shadow_enabled = true
 	add_child(_sun)
+	_moon = DirectionalLight3D.new()
+	_moon.rotation_degrees = Vector3(-50, 140, 0)
+	_moon.light_color = Color(0.55, 0.65, 0.95)
+	_moon.light_energy = 0.0
+	add_child(_moon)
 
 	# Post-process layer (under the HUD, which lives on layer 2)
 	var layer := CanvasLayer.new()
@@ -180,6 +206,17 @@ func _spawn_player() -> void:
 	var pack := BoxMesh.new()
 	pack.size = Vector3(0.45, 0.5, 0.25)
 	builder.mesh_node(pack, builder.mat(Color(0.32, 0.25, 0.18)), Vector3(0, 1.15, -0.28), player)
+	_torch = SpotLight3D.new()
+	_torch.position = Vector3(0.15, 1.35, 0.3)
+	_torch.rotation = Vector3(-0.32, PI, 0.0)          # forward (+z of the player), tilted down
+	_torch.spot_range = 18.0
+	_torch.spot_angle = 32.0
+	_torch.spot_attenuation = 0.8
+	_torch.light_energy = 8.0
+	_torch.light_color = Color(1.0, 0.95, 0.82)
+	_torch.shadow_enabled = true
+	_torch.visible = false
+	player.add_child(_torch)
 	_hand = MeshInstance3D.new()
 	_hand.position = Vector3(0.32, 1.0, 0.25)
 	player.add_child(_hand)
@@ -221,6 +258,9 @@ func _process(delta: float) -> void:
 	_update_lights(delta)
 	_update_decon(delta)
 	_update_roofs()
+	_update_daylight()
+	_update_flashlight(delta)
+	_update_sound(delta)
 	_update_noise(delta)
 	_update_hand()
 	_cleanup_piles()
@@ -279,6 +319,9 @@ func _update_decon(delta: float) -> void:
 		Game.say("DOOR LOCKED — decontamination required. Use the shower.")
 	_locked_warned = near and not allowed
 
+	if want_open != _decon_was_open:
+		_decon_was_open = want_open
+		Sfx.play("decon_door", door_pos + Vector3(0, 1.0, 0))
 	var target := _decon_door_closed_z + (DECON_DOOR_SLIDE if want_open else 0.0)
 	_decon_door.position.z = move_toward(_decon_door.position.z, target, delta * 2.5)
 	_decon_light.light_color = Color(0.2, 1.0, 0.3) if allowed else Color(1.0, 0.15, 0.1)
@@ -341,6 +384,7 @@ func _attack() -> void:
 
 	if w["kind"] == "melee":
 		_swing_hand()
+		Sfx.play("swing", null, -4.0, 0.15)
 		_noise(player.global_position, float(w["noise"]))
 		for g in ghouls:
 			if g.dead:
@@ -353,8 +397,10 @@ func _attack() -> void:
 
 	if Game.pistol_mag <= 0:
 		Game.say("Click. Empty — press R to reload.")
+		Sfx.play("click")
 		return
 	Game.pistol_mag -= 1
+	Sfx.play("gunshot", null, 0.0, 0.05)
 	_noise(player.global_position, float(w["noise"]))
 	var end := origin + dir * float(w["range"])
 	var q := PhysicsRayQueryParameters3D.create(origin, end)
@@ -451,13 +497,194 @@ func _on_ghoul_died(g: Node3D) -> void:
 	var items: Array = []
 	for id in DB.roll("ghoul", randi_range(0, 2), builder.rng):
 		items.append(Game.make_item(id, randf_range(0.55, 0.9)))
-	var it := Interactable.new()
-	it.is_container = true
-	it.container_name = "Ghoul remains"
-	it.items = items
-	it.radius = 1.6
-	add_child(it)
-	it.global_position = g.global_position + Vector3(0, 0.3, 0)
+	_make_pile("Ghoul remains", g.global_position + Vector3(0, 0.3, 0), items, false)
+
+
+## A lootable pile on the ground (dropped items, ghoul remains). Saved and removed when empty.
+func _make_pile(pname: String, pos: Vector3, items: Array, with_bag := true) -> Interactable:
+	var pile := Interactable.new()
+	pile.is_container = true
+	pile.container_name = pname
+	pile.items = items
+	pile.radius = 1.6
+	pile.add_to_group("pile")
+	if with_bag:
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.6, 0.3, 0.5)
+		builder.mesh_node(bm, builder.mat(Color(0.50, 0.42, 0.28)), Vector3(0, -0.35, 0), pile)
+	add_child(pile)
+	pile.global_position = pos
+	return pile
+
+
+# ---------------------------------------------------------------- day / night & flashlight
+
+## Surface lighting follows the clock: sunrise ~05:30, noon, sunset ~19:30, dark night with a
+## weak blue moon. The bunker has its own lights and is unaffected.
+func _update_daylight() -> void:
+	var h := fmod(Game.game_minutes / 60.0, 24.0)
+	var d := clampf(sin(PI * (h - 5.0) / 15.5), 0.0, 1.0)            # sunrise ~05:00, sunset ~20:30
+	_daylight = d
+	var dusk := clampf(1.0 - absf(d - 0.2) * 5.0, 0.0, 1.0)         # warm light near sunrise/sunset
+	_sun.light_energy = 1.25 * smoothstep(0.0, 0.25, d)
+	_sun.light_color = Color(1.0, 0.92, 0.80).lerp(Color(1.0, 0.58, 0.32), dusk)
+	_sun.rotation_degrees = Vector3(-12.0 - 48.0 * d, lerpf(-110.0, 50.0, clampf((h - 5.0) / 15.5, 0.0, 1.0)), 0.0)
+	_sun.shadow_enabled = d > 0.05
+	_moon.light_energy = 0.25 * (1.0 - smoothstep(0.0, 0.2, d))
+	_env_surface.ambient_light_energy = lerpf(0.10, 0.55, d)
+	_env_surface.ambient_light_color = Color(0.28, 0.34, 0.55).lerp(Color(0.62, 0.68, 0.70), d)
+	_env_surface.background_color = Color(0.02, 0.03, 0.06).lerp(Color(0.30, 0.31, 0.29), d)
+	if Game.zone == "surface":
+		_post.set_shader_parameter("tint", Vector3(0.85, 0.92, 1.08).lerp(Vector3(0.97, 1.0, 0.98), d))
+
+
+func _update_flashlight(delta: float) -> void:
+	Game.drain_flashlight(delta)
+	var lit := Game.flashlight_lit()
+	_torch.visible = lit
+	if lit:
+		var e := 8.0
+		if Game.flashlight_charge < 0.15:                              # dying batteries flicker
+			e = 8.0 * Game.flashlight_charge / 0.15 * randf_range(0.5, 1.0)
+		_torch.light_energy = e
+	# At night ghouls are drawn to light: a lit torch is seen from far away.
+	_light_noise_t -= delta
+	if lit and Game.zone == "surface" and _daylight < 0.15 and _light_noise_t <= 0.0:
+		_light_noise_t = 1.0
+		_noise(player.global_position, 16.0)
+
+
+# ---------------------------------------------------------------- sound
+
+func _update_sound(_delta: float) -> void:
+	var p := player.global_position
+	var moved := Vector2(p.x - _last_pos.x, p.z - _last_pos.z).length()
+	_last_pos = p
+	var surface := Game.zone == "surface"
+	if Game.dead:
+		Sfx.stop_all_loops()
+		return
+	# Footsteps: ash outdoors, concrete in the bunker and inside buildings
+	if player.is_moving and not player.scripted and moved < 1.0:
+		_step_dist += moved
+		var stride := 1.6 if player.is_sprinting else 1.15
+		if _step_dist >= stride:
+			_step_dist = 0.0
+			Sfx.play("step_ash" if surface and not Game.indoors else "step_concrete", null, -8.0 if not player.is_sprinting else -4.0, 0.12)
+	# Gas-mask breathing: faster when sprinting, ragged when the filter is spent
+	var masked := surface and not player.mask_open
+	var pitch := 1.0
+	var vol := -15.0
+	if player.is_sprinting:
+		pitch = 1.4
+		vol = -11.0
+	if Game.mask_filter <= 0.0:
+		pitch = 1.6
+		vol = -8.0
+	Sfx.set_loop("breath_loop", masked, null, vol, pitch)
+	# Generator hum in the bunker while it runs; shower during a decon cycle
+	var gen_pos := WorldBuilder.BUNKER_ORIGIN + Vector3(8, 0.8, -3.8)
+	Sfx.set_loop("generator_loop", not surface and Game.power_on, gen_pos, -2.0)
+	Sfx.set_loop("shower_loop", _shower_left > 0.0, null, -6.0)
+
+
+# ---------------------------------------------------------------- navigation
+
+## Bakes a navmesh for the surface from every static collider (walls, cars, trees, the closed
+## blast door), so ghouls path around buildings and through doorways. The blockhouse is baked
+## with its door shut: ghouls can't follow you inside.
+func _bake_navmesh() -> void:
+	var t0 := Time.get_ticks_msec()
+	var nm := NavigationMesh.new()
+	nm.agent_radius = 0.5
+	nm.agent_height = 1.75
+	nm.agent_max_climb = 0.25
+	nm.cell_size = 0.25
+	nm.cell_height = 0.25
+	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	var h := WorldBuilder.WORLD_HALF + 2.0
+	nm.filter_baking_aabb = AABB(Vector3(-h, -1.0, -h), Vector3(h * 2.0, 5.0, h * 2.0))
+	var src := NavigationMeshSourceGeometryData3D.new()
+	NavigationServer3D.parse_source_geometry_data(nm, src, self)
+	NavigationServer3D.bake_from_source_geometry_data(nm, src)
+	var region := NavigationRegion3D.new()
+	region.navigation_mesh = nm
+	add_child(region)
+	print("Navmesh baked in %d ms (%d polygons)" % [Time.get_ticks_msec() - t0, nm.get_polygon_count()])
+
+
+# ---------------------------------------------------------------- save / load
+
+static func _v3(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
+
+
+static func _to_v3(a) -> Vector3:
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+
+func _world_snapshot() -> Dictionary:
+	var containers: Array = []
+	for c in builder.loot_containers:
+		containers.append(c.items)
+	var ghoul_states: Array = []
+	for g in ghouls:
+		ghoul_states.append({"dead": g.dead, "pos": _v3(g.global_position), "hp": g.hp})
+	var piles: Array = []
+	for p in get_tree().get_nodes_in_group("pile"):
+		if not p.items.is_empty():
+			piles.append({"name": p.container_name, "pos": _v3(p.global_position), "items": p.items})
+	return {
+		"player": _v3(player.global_position),
+		"door_open": _door_open,
+		"containers": containers,
+		"ghouls": ghoul_states,
+		"piles": piles,
+	}
+
+
+func _apply_world(w: Dictionary) -> void:
+	var containers: Array = w.get("containers", [])
+	for i in mini(containers.size(), builder.loot_containers.size()):
+		var arr: Array = builder.loot_containers[i].items
+		arr.clear()
+		for it in containers[i]:
+			arr.append(Game.make_item(String(it["id"]), float(it["contam"])))
+	var gs: Array = w.get("ghouls", [])
+	for i in mini(gs.size(), ghouls.size()):
+		var g = ghouls[i]
+		g.global_position = _to_v3(gs[i]["pos"])
+		g.hp = float(gs[i]["hp"])
+		if bool(gs[i]["dead"]):
+			g.lie_dead()
+	for p in w.get("piles", []):
+		var items: Array = []
+		for it in p["items"]:
+			items.append(Game.make_item(String(it["id"]), float(it["contam"])))
+		_make_pile(String(p["name"]), _to_v3(p["pos"]), items, String(p["name"]) != "Ghoul remains")
+	if bool(w.get("door_open", false)):
+		_door_left.rotation.y = -deg_to_rad(DOOR_OPEN_ANGLE)
+		_door_right.rotation.y = deg_to_rad(DOOR_OPEN_ANGLE)
+		_door_open = true
+	_enter_zone(Game.zone, _to_v3(w["player"]))
+
+
+func save_game(quiet := false) -> void:
+	if Game.dead or player.scripted:
+		return
+	if Game.save_game(_world_snapshot()) and not quiet:
+		Game.say("Game saved.")
+
+
+func load_game() -> void:
+	var data := Game.read_save()
+	if data.is_empty():
+		Game.say("No saved game.")
+		return
+	Game.pending_load = data
+	Game.booted = true
+	get_tree().paused = false
+	get_tree().reload_current_scene()
 
 
 func _is_indoors() -> bool:
@@ -521,6 +748,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_brightness = maxf(_brightness - 0.1, 0.5)
 		_apply_post()
 		Game.say("Brightness %.1f" % _brightness)
+	elif event.is_action_pressed("flashlight"):
+		if Game.has_flashlight() and Game.flashlight_charge <= 0.0 and Game.count_in(Game.inventory, "battery") > 0:
+			player.start_action("Swapping batteries", 2.0, Callable(Game, "replace_battery"))
+		else:
+			Game.toggle_flashlight()
+	elif event.is_action_pressed("quicksave"):
+		save_game()
+	elif event.is_action_pressed("quickload"):
+		load_game()
 	elif event.is_action_pressed("toggle_filter"):
 		_filter_on = not _filter_on
 		_apply_post()
@@ -568,12 +804,14 @@ func _swing_door(open: bool) -> void:
 	tw.tween_property(_door_left, "rotation:y", -angle, DOOR_SWING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(_door_right, "rotation:y", angle, DOOR_SWING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_callback(Callable(self, "_door_done").bind(open))
+	Sfx.play("door_grind", Vector3(0, 1.4, 0), 2.0)
 	Game.say("Bolts retract. The blast door grinds open." if open else "The blast door grinds shut.")
 
 
 func _door_done(open: bool) -> void:
 	_door_open = open
 	_door_moving = false
+	Sfx.play("door_clunk", Vector3(0, 1.4, 0), 2.0)
 
 
 func descend() -> void:
@@ -589,6 +827,8 @@ func descend() -> void:
 func _arrive_below() -> void:
 	player.scripted = false
 	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + WorldBuilder.ENTRY_SPAWN)
+	save_game(true)
+	Game.say("Autosaved.")
 
 
 func _climb_out() -> void:
@@ -621,6 +861,7 @@ func sleep_in_bed() -> void:
 func _do_sleep() -> void:
 	Game.bunker_tick(0.0, true)
 	Game.sleep(8.0)
+	save_game(true)
 
 
 func take_needed(c: Interactable) -> void:
@@ -643,17 +884,7 @@ func drop_items(items: Array) -> void:
 			pile = p
 			break
 	if pile == null:
-		pile = Interactable.new()
-		pile.is_container = true
-		pile.container_name = "Dropped items"
-		pile.items = []
-		pile.radius = 1.6
-		pile.add_to_group("pile")
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.6, 0.3, 0.5)
-		builder.mesh_node(bm, builder.mat(Color(0.50, 0.42, 0.28)), Vector3(0, -0.35, 0), pile)
-		add_child(pile)
-		pile.global_position = player.global_position + Vector3(0, 0.5, 0) + player.global_transform.basis.z * 0.7
+		pile = _make_pile("Dropped items", player.global_position + Vector3(0, 0.5, 0) + player.global_transform.basis.z * 0.7, [])
 	for it in items:
 		Game.move_item(it, Game.inventory, pile.items)
 	Game.say("Dropped %s on the ground." % (Game.item_name(items[0]) if items.size() == 1 else "%d items" % items.size()))
@@ -678,6 +909,7 @@ func _enter_zone(zone: String, pos: Vector3) -> void:
 	var surface := zone == "surface"
 	_world_env.environment = _env_surface if surface else _env_bunker
 	_sun.visible = surface
+	_moon.visible = surface
 	_ash.visible = surface
 	_ash.emitting = surface
 	_post.set_shader_parameter("tint", Vector3(0.97, 1.0, 0.98) if surface else Vector3(1.03, 0.99, 0.94))

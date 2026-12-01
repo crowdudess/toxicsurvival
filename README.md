@@ -21,6 +21,8 @@ Everything is built from code with primitive shapes. There is no imported art ye
 
 **Run:** open the folder in Godot 4.3 or newer (Forward+ renderer) and press F5.
 
+**Tests:** `godot --headless --path . -s res://tools/test_save_and_paths.gd` (save/load round trip + ghoul pathfinding; exit code 0 = pass).
+
 **Controls**
 
 | Key | Action |
@@ -35,6 +37,8 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | 1 / 2 | Crowbar / pistol |
 | R | Reload pistol (uses a magazine) |
 | H | Use a bandage (+20 health) |
+| L | Flashlight on/off (loads new batteries if the old ones are dead) |
+| F5 / F9 | Save / load (also autosaves when you return to the bunker and when you sleep) |
 | Esc | Close panels |
 | [ / ] | Darker / brighter |
 | F2 | Toggle the retro filter (pixelation, posterize) |
@@ -57,7 +61,9 @@ scripts/main.gd           builds world/camera/UI, routes input, per-frame exposu
 scripts/world_builder.gd  procedural grey-box bunker + surface
 scripts/player.gd         movement, timed actions
 scripts/interactable.gd   anything usable with E
-scripts/ghoul.gd          ghoul AI: wander / investigate noise / chase / attack
+scripts/ghoul.gd          ghoul AI: wander / investigate noise / chase / attack, navmesh pathing
+scripts/sfx.gd            autoload: sound effects (placeholders from tools/synth_sounds.py)
+tools/                    screenshot capture, engine tests, sound synthesizer
 scripts/geiger.gd         procedural Geiger-counter audio
 scripts/ui/               HUD, inventory panel, decon panel
 ```

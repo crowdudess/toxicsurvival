@@ -38,6 +38,11 @@ var _water_bar: ProgressBar
 var _water_val: Label
 var _load_bar: ProgressBar
 var _load_val: Label
+var _torch_row: Control
+var _torch_bar: ProgressBar
+var _torch_val: Label
+var _title: Control
+var _continue_btn: Button
 var _dirty_chip: PanelContainer
 var _enc_chip: PanelContainer
 # Prompt
@@ -57,6 +62,7 @@ var _death_label: Label
 
 func _ready() -> void:
 	layer = 2
+	process_mode = Node.PROCESS_MODE_ALWAYS       # the title screen works while the game is paused
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -78,6 +84,7 @@ func _ready() -> void:
 	root.add_child(decon)
 	_build_board(root)
 	_build_death(root)
+	_build_title(root)
 
 	Game.message.connect(_on_message)
 	Game.died.connect(_on_died)
@@ -171,7 +178,7 @@ func _vital_row(v: VBoxContainer, title: String, color: Color) -> Array:
 	val.custom_minimum_size = Vector2(74, 0)
 	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(val)
-	return [b, val]
+	return [b, val, row]
 
 
 func _build_vitals(root: Control) -> void:
@@ -191,6 +198,10 @@ func _build_vitals(root: Control) -> void:
 	_load_bar = r[0]
 	_load_val = r[1]
 	_load_bar.max_value = 130.0
+	r = _vital_row(v, "Torch", Color(0.95, 0.90, 0.60))
+	_torch_bar = r[0]
+	_torch_val = r[1]
+	_torch_row = r[2]
 	var chips := HBoxContainer.new()
 	chips.add_theme_constant_override("separation", 6)
 	v.add_child(chips)
@@ -252,6 +263,50 @@ func _build_board(root: Control) -> void:
 	close.size_flags_horizontal = Control.SIZE_SHRINK_END
 	v.add_child(close)
 	_board.visible = false
+
+
+func _build_title(root: Control) -> void:
+	_title = ColorRect.new()
+	(_title as ColorRect).color = Color(0.03, 0.035, 0.03, 0.88)
+	root.add_child(_title)
+	_title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card := PanelContainer.new()
+	_title.add_child(card)
+	UI.place(card, 0.5, 0.5, 0.5, 0.5, -260, -170, 260, 170)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	card.add_child(v)
+	var t := UI.label("TOXIC SURVIVAL", 36, UI.AMBER)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub := UI.label("prototype · keep the bunker breathing", 14, UI.DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	v.add_child(HSeparator.new())
+	_continue_btn = UI.make_button("CONTINUE", Callable(main, "load_game"))
+	var new_btn := UI.make_button("NEW GAME", Callable(self, "_new_game"))
+	var quit_btn := UI.make_button("QUIT", Callable(get_tree(), "quit"))
+	for b in [_continue_btn, new_btn, quit_btn]:
+		b.custom_minimum_size = Vector2(0, 44)
+		b.add_theme_font_size_override("font_size", 17)
+		v.add_child(b)
+	var note := UI.label("Saves: F5 · autosave on returning to the bunker and on sleep.\nDeath is permanent and erases the save.", 12, UI.DIM)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(note)
+	_title.visible = false
+
+
+func show_title() -> void:
+	_continue_btn.disabled = not Game.has_save()
+	_continue_btn.text = "CONTINUE" if Game.has_save() else "CONTINUE  (no save)"
+	_title.visible = true
+	get_tree().paused = true
+
+
+func _new_game() -> void:
+	Game.booted = true
+	_title.visible = false
+	get_tree().paused = false
 
 
 func _build_death(root: Control) -> void:
@@ -361,6 +416,10 @@ func _process(_delta: float) -> void:
 	UI.set_bar_color(_load_bar, enc_col)
 	UI.set_chip(_enc_chip, enc.to_upper(), enc_col)
 	_dirty_chip.visible = Game.player_dirty
+	_torch_row.visible = Game.has_flashlight()
+	_torch_bar.value = Game.flashlight_charge * 100.0
+	UI.set_bar_color(_torch_bar, Color(0.95, 0.90, 0.60) if Game.flashlight_lit() else Color(0.45, 0.44, 0.35))
+	_torch_val.text = ("ON %d%%" if Game.flashlight_lit() else "off %d%%") % int(Game.flashlight_charge * 100.0)
 
 	# Weapon slots
 	_update_slot(_slot_melee, "crowbar", "1", "CROWBAR", "")
@@ -433,7 +492,7 @@ func _on_message(text: String) -> void:
 
 func _on_died(reason: String) -> void:
 	close_all()
-	_death_label.text = "%s\n\n%s  ·  lifetime dose %d mSv" % [reason, Game.clock_text(), int(Game.dose)]
+	_death_label.text = "%s\n\n%s  ·  lifetime dose %d mSv\nThe save has been erased." % [reason, Game.clock_text(), int(Game.dose)]
 	_death.visible = true
 
 

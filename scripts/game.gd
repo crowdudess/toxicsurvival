@@ -35,6 +35,21 @@ const FUEL_PER_HOUR := 0.4          # litres per game hour
 const GEN_WEAR_PER_HOUR := 0.5      # condition % per game hour
 const CARTRIDGE_HOURS := 72.0
 
+# --- Flashlight
+const BATTERY_LIFE_SEC := 900.0     # real seconds of light per battery pair (15 min)
+
+# --- Saving
+const SAVE_PATH := "user://savegame.json"
+const SAVE_VERSION := 1
+## Plain values written to / read from the save file as-is.
+const SAVED_VARS := [
+	"game_minutes", "zone", "health", "hunger", "thirst", "dose", "mask_filter", "filter_life",
+	"filter_name", "player_dirty", "equipped", "pistol_mag", "flashlight_on", "flashlight_charge",
+	"fuel", "gen_condition", "power_on", "air_cartridge_hours", "co2", "water", "food_stock",
+	"bunker_contam", "world_seed",
+]
+const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine"]
+
 var game_minutes: float
 var zone: String
 var dead: bool
@@ -54,6 +69,8 @@ var player_dirty: bool              # body/clothes carry fallout until showered
 var inventory: Array
 var equipped: String                # item id of the weapon in hand ("" = none)
 var pistol_mag: int                 # rounds in the pistol
+var flashlight_on: bool
+var flashlight_charge: float        # 0..1 of the current batteries
 
 # Bunker
 var fuel: float
@@ -70,6 +87,11 @@ var quarantine: Array
 
 # World
 var hazard_zones: Array             # {pos: Vector3, r: float, rad: float, dust: float}
+var world_seed: int                 # same seed = same map, loot and scatter (used by saves)
+
+# Session (not saved)
+var booted := false                 # title screen shown once per launch
+var pending_load: Dictionary = {}   # save data for main.gd to apply after the scene reloads
 
 var _warned := {}
 var _hurt_reason := ""
@@ -95,9 +117,13 @@ func reset() -> void:
 	indoors = false
 	filter_drain_per_sec = 0.0
 	player_dirty = false
-	inventory = [make_item("crowbar"), make_item("pistol"), make_item("mask_filter"), make_item("ration"), make_item("water_bottle")]
+	inventory = [make_item("crowbar"), make_item("pistol"), make_item("flashlight"), make_item("mask_filter"),
+		make_item("ration"), make_item("water_bottle")]
 	equipped = "crowbar"
 	pistol_mag = 8
+	flashlight_on = false
+	flashlight_charge = 1.0
+	world_seed = randi()
 	fuel = 14.0
 	gen_condition = 80.0
 	power_on = true
@@ -107,7 +133,8 @@ func reset() -> void:
 	food_stock = 4
 	bunker_contam = 0.0
 	locker = [make_item("fuel_can"), make_item("mask_filter"), make_item("bandage")]
-	chest = [make_item("ammo_box"), make_item("bandage"), make_item("bandage"), make_item("mask_filter"), make_item("cloth")]
+	chest = [make_item("ammo_box"), make_item("bandage"), make_item("bandage"), make_item("mask_filter"),
+		make_item("battery"), make_item("battery"), make_item("cloth")]
 	quarantine = []
 	hazard_zones = []
 	_warned = {}
@@ -128,6 +155,9 @@ func _setup_input() -> void:
 		"equip_melee": [KEY_1],
 		"equip_gun": [KEY_2],
 		"use_bandage": [KEY_H],
+		"flashlight": [KEY_L],
+		"quicksave": [KEY_F5],
+		"quickload": [KEY_F9],
 		"quick_loot": [KEY_Q],
 		"close_panel": [KEY_ESCAPE],
 		"brightness_up": [KEY_BRACKETRIGHT],
@@ -196,6 +226,8 @@ func move_item(item: Dictionary, from: Array, to: Array) -> void:
 		return
 	from.remove_at(i)
 	to.append(item)
+	if is_same(to, inventory):
+		Sfx.play("pickup", null, -6.0)
 	inventory_changed.emit()
 
 func carried_weight() -> float:
@@ -422,6 +454,7 @@ func reload_pistol() -> void:
 		say("No magazines left.")
 		return
 	pistol_mag = 8
+	Sfx.play("reload")
 	say("Reloaded. 8 rounds.")
 	inventory_changed.emit()
 
@@ -433,10 +466,103 @@ func use_bandage() -> void:
 	say("Wound dressed. +20 health.")
 	inventory_changed.emit()
 
+# ---------------------------------------------------------------- flashlight
+
+func has_flashlight() -> bool:
+	return count_in(inventory, "flashlight") > 0
+
+func flashlight_lit() -> bool:
+	return flashlight_on and flashlight_charge > 0.0 and has_flashlight()
+
+func toggle_flashlight() -> void:
+	if not has_flashlight():
+		say("You aren't carrying a flashlight.")
+		return
+	if flashlight_charge <= 0.0:
+		say("The flashlight is dead. Load batteries (inventory, or L again with spares).")
+		return
+	flashlight_on = not flashlight_on
+	Sfx.play("click")
+	say("Flashlight on." if flashlight_on else "Flashlight off.")
+
+func drain_flashlight(delta: float) -> void:
+	if not flashlight_lit():
+		return
+	var before := flashlight_charge
+	flashlight_charge = maxf(flashlight_charge - delta / BATTERY_LIFE_SEC, 0.0)
+	_warn("torch_low", flashlight_charge < 0.15, "Flashlight is dimming. Batteries almost flat.")
+	if before > 0.0 and flashlight_charge <= 0.0:
+		flashlight_on = false
+		say("The flashlight dies.")
+
+func replace_battery(item: Dictionary = {}) -> void:
+	if item.is_empty() or index_of_same(inventory, item) < 0:
+		item = take_from(inventory, "battery")
+	else:
+		inventory.remove_at(index_of_same(inventory, item))
+	if item.is_empty():
+		say("No batteries.")
+		return
+	flashlight_charge = 1.0
+	Sfx.play("reload", null, -4.0)
+	say("Fresh batteries in the flashlight.")
+	inventory_changed.emit()
+
+
+# ---------------------------------------------------------------- saving
+
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+func delete_save() -> void:
+	if has_save():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+
+## `world` comes from main.gd (player position, containers, ghouls, piles, door).
+func save_game(world: Dictionary) -> bool:
+	if dead:
+		return false
+	var data := {"version": SAVE_VERSION, "state": {}, "world": world}
+	for v in SAVED_VARS:
+		data["state"][v] = get(v)
+	for a in SAVED_ARRAYS:
+		data["state"][a] = get(a)
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		say("Could not save the game.")
+		return false
+	f.store_string(JSON.stringify(data))
+	return true
+
+func read_save() -> Dictionary:
+	if not has_save():
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if typeof(parsed) != TYPE_DICTIONARY or int(parsed.get("version", 0)) != SAVE_VERSION:
+		return {}
+	return parsed
+
+## Applies saved player/bunker state. Called by main.gd BEFORE the world is built,
+## so containers bind to the restored arrays and the world uses the saved seed.
+func apply_state(data: Dictionary) -> void:
+	var st: Dictionary = data["state"]
+	for v in SAVED_VARS:
+		if st.has(v):
+			set(v, st[v])
+	pistol_mag = int(pistol_mag)
+	food_stock = int(food_stock)
+	world_seed = int(world_seed)
+	for a in SAVED_ARRAYS:
+		var arr: Array = []
+		for it in st.get(a, []):
+			arr.append(make_item(String(it["id"]), float(it["contam"])))
+		set(a, arr)
+
 func _check_death() -> void:
 	if health <= 0.0 and not dead:
 		health = 0.0
 		dead = true
+		delete_save()                      # permadeath: a death ends the run
 		died.emit(_hurt_reason if _hurt_reason != "" else "You died.")
 
 
@@ -517,6 +643,7 @@ func swap_filter(item: Dictionary = {}) -> void:
 		return
 	inventory.remove_at(index_of_same(inventory, item))
 	mask_filter = 1.0
+	Sfx.play("click")
 	filter_life = float(info(item)["life"])
 	filter_name = item_name(item)
 	say("%s seated. Breathing easier." % filter_name)

@@ -47,13 +47,14 @@ const C_METAL := Color(0.45, 0.48, 0.47)
 var root: Node3D
 var rng := RandomNumberGenerator.new()
 var roofed: Array = []            # {rect: Rect2, near: Node3D, far: Node3D}
+var loot_containers: Array = []   # surface containers in creation order (saved by index)
 var _mats := {}
 var _blocked: Array = []          # Rect2 areas kept free of random scatter
 
 
 func _init(r: Node3D) -> void:
 	root = r
-	rng.randomize()
+	rng.seed = Game.world_seed           # same seed = same world, so a save only stores what changed
 
 
 # ---------------------------------------------------------------- primitives
@@ -500,7 +501,7 @@ func building(centre: Vector3, w: float, d: float, kind: String, door: String) -
 		for id in DB.roll(kind, rng.randi_range(1, 4), rng):
 			var cv := base_contam * rng.randf_range(0.7, 1.3) + rng.randf() * 0.03
 			items.append(Game.make_item(id, cv))
-		container(pos, String(names[i % names.size()]), items, Vector3(1.2, 1.2, 0.7), C_WOOD)
+		loot_containers.append(container(pos, String(names[i % names.size()]), items, Vector3(1.2, 1.2, 0.7), C_WOOD))
 
 
 func _free_spot() -> Vector3:

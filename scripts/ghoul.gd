@@ -32,12 +32,19 @@ var _side_dir := Vector3.ZERO
 var _flash := 0.0
 var _mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
+var _agent: NavigationAgent3D
+var _nav_target := Vector3(INF, INF, INF)
 
 
 func _ready() -> void:
 	_rng.randomize()
 	home = global_position
 	_goal = home
+	_agent = NavigationAgent3D.new()
+	_agent.path_desired_distance = 0.6
+	_agent.target_desired_distance = 0.8
+	_agent.avoidance_enabled = false
+	add_child(_agent)
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.32
@@ -89,10 +96,24 @@ func hit(amount: float) -> void:
 		return
 	hp -= amount
 	_flash = 0.15
+	Sfx.play("hit", global_position + Vector3(0, 1.0, 0), 0.0, 0.15)
 	state = "chase"
 	_lose_timer = 5.0
 	if hp <= 0.0:
 		_die()
+
+
+## Restores a ghoul that was already dead in a save (no loot, no message).
+func lie_dead() -> void:
+	hp = 0.0
+	dead = true
+	state = "dead"
+	collision_layer = 0
+	collision_mask = 0
+	rotation.x = -PI / 2.0
+	position.y = 0.3
+	if _mat:
+		_mat.emission_energy_multiplier = 0.0
 
 
 func _die() -> void:
@@ -129,6 +150,7 @@ func _physics_process(delta: float) -> void:
 	if dist < 2.5 or (dist < sight and _can_see()):
 		if state != "chase":
 			Game.say("Something shrieks nearby.")
+			Sfx.play("ghoul_shriek", global_position + Vector3(0, 1.4, 0), 0.0, 0.15)
 		state = "chase"
 		_lose_timer = 4.0
 	elif state == "chase":
@@ -162,8 +184,10 @@ func _physics_process(delta: float) -> void:
 			if dist <= ATTACK_RANGE:
 				speed = 0.0
 				_try_attack()
+			elif dist < 3.0 and _can_see():
+				dir = to_player / dist           # close and in sight: lunge straight at you
 			else:
-				dir = to_player / dist
+				dir = _nav_dir(target.global_position)
 		"return":
 			speed = ALERT_SPEED
 			dir = _dir_to(home)
@@ -193,10 +217,25 @@ func _physics_process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, atan2(face.x, face.z), clampf(8.0 * delta, 0.0, 1.0))
 
 
+## Direction toward `p` along the navmesh; arrived (< 0.6 m) returns ZERO.
 func _dir_to(p: Vector3) -> Vector3:
 	var v := p - global_position
 	v.y = 0.0
 	if v.length() < 0.6:
+		return Vector3.ZERO
+	return _nav_dir(p)
+
+
+func _nav_dir(p: Vector3) -> Vector3:
+	if _nav_target.distance_to(p) > 0.5:
+		_nav_target = p
+		_agent.target_position = p
+	var v := _agent.get_next_path_position() - global_position
+	v.y = 0.0
+	if v.length() < 0.05:                       # no path yet (or unreachable): steer straight
+		v = p - global_position
+		v.y = 0.0
+	if v.length() < 0.05:
 		return Vector3.ZERO
 	return v.normalized()
 
@@ -213,6 +252,7 @@ func _try_attack() -> void:
 	if _attack_cd > 0.0:
 		return
 	_attack_cd = ATTACK_COOLDOWN
+	Sfx.play("hit", null, -3.0, 0.2)
 	Game.damage(_rng.randf_range(8.0, 14.0), "Torn apart by a ghoul.")
 	if Game.mask_filter > 0.0 and _rng.randf() < 0.3:
 		Game.mask_filter = maxf(Game.mask_filter - 0.2, 0.0)

@@ -110,6 +110,22 @@ Transfer time per item: `0.4 s + 0.08 s/kg` (a 5 kg fuel can ≈ 0.8 s, a 10.5 k
 
 Intent: sprinting away is possible but loud and burns filter; the pistol solves a problem but wakes everything within 40 m.
 
-## 9. Phase 0 kill test
+## 9. Day, night and the flashlight
+
+| Value | Setting |
+|---|---|
+| Daylight | sunrise ~05:00, noon peak, sunset ~20:30; night is dark blue with a weak moon (surface only; the bunker has its own lights) |
+| Ghouls at night (20:00–06:00) | sight 13 m instead of 8 m, chase 3.9 m/s instead of 3.2 |
+| Flashlight | starting item; 18 m beam; one battery pair lasts **15 real minutes** lit; flickers below 15% |
+| Batteries | starting chest has 2; loot: houses, garages (common), clinic, industrial, ghouls |
+| Light at night | a lit flashlight wakes ghouls within 16 m every second (they're drawn to light) |
+
+Intent: night trips are possible but you choose between seeing and being seen.
+
+## 10. Saving
+
+Autosave on returning to the bunker and after sleeping; F5 quicksave, F9 load. One save slot. **Death erases the save** (permadeath, GDD §13.3). The world is rebuilt from the run's seed and only what changed is stored: container contents, ghouls (position, health, dead), ground piles, the blast door, plus all player and bunker state.
+
+## 11. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.
