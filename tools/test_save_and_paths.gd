@@ -53,6 +53,10 @@ func _run() -> void:
 	main.ghouls[0].hit(999.0)
 	main._door_left.rotation.y = -1.7
 	main._door_open = true
+	main.trader.credit = 77
+	main.raiders[1].hit(999.0)
+	game.camp_found = true
+	game.door_hp = 40.0
 	var seed: int = game.world_seed
 	var inv_count: int = game.inventory.size()
 	var pile_count := _nonempty_piles(main)
@@ -74,6 +78,9 @@ func _run() -> void:
 	_check(main.ghouls[0].dead, "dead ghoul stays dead")
 	_check(_nonempty_piles(main) == pile_count, "ground piles restored (%d)" % pile_count)
 	_check(main._door_open, "blast door state restored")
+	_check(main.trader.credit == 77, "trader credit restored")
+	_check(main.raiders[1].dead, "dead raider stays dead")
+	_check(game.camp_found and absf(game.door_hp - 40.0) < 0.1, "map discovery and door damage restored")
 	game.delete_save()
 
 	# ---------- pathfinding: ghoul behind a house must walk around to the door

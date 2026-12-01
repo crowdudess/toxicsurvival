@@ -8,6 +8,8 @@ const Interactable = preload("res://scripts/interactable.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
 const Geiger = preload("res://scripts/geiger.gd")
 const Ghoul = preload("res://scripts/ghoul.gd")
+const Raider = preload("res://scripts/raider.gd")
+const Trader = preload("res://scripts/trader.gd")
 const DB = preload("res://scripts/item_db.gd")
 
 ## Ghoul nests: industrial hot zone, clinic, the open hot spot, outside some houses/garages.
@@ -15,7 +17,12 @@ const GHOUL_SPOTS := [
 	Vector3(-34, 0.1, 28), Vector3(-42, 0.1, 30), Vector3(-36, 0.1, 43),
 	Vector3(30, 0.1, -18), Vector3(41, 0.1, -19), Vector3(14, 0.1, 25),
 	Vector3(24, 0.1, 10), Vector3(-26, 0.1, -12), Vector3(40, 0.1, 29), Vector3(-24, 0.1, 9),
+	# red forest, farm, gas station
+	Vector3(70, 0.1, -62), Vector3(92, 0.1, -70), Vector3(76, 0.1, -96), Vector3(98, 0.1, -56),
+	Vector3(-74, 0.1, 54), Vector3(-93, 0.1, 72), Vector3(88, 0.1, -14),
 ]
+## Camp guards stand around the fire; the patrol starts on the camp road.
+const GUARD_OFFSETS := [Vector3(-4, 0.1, 1), Vector3(4, 0.1, 3), Vector3(1, 0.1, -2)]
 
 const DOOR_OPEN_ANGLE := 100.0                      # degrees each blast-door leaf swings outward
 const DOOR_SWING_TIME := 1.6
@@ -50,6 +57,12 @@ var _decon_hold := 0.0                              # keeps the automatic door o
 var _locked_warned := false
 var _brightness := 1.0
 var ghouls: Array = []
+var raiders: Array = []                              # fixed raiders (guards + patrol), saved by index
+var raid_party: Array = []                           # spawned for a raid, not saved
+var trader
+var _raid_spawned := false
+var _raid_breached := false
+var _door_warned := false
 var _moon: DirectionalLight3D
 var _torch: SpotLight3D
 var _light_noise_t := 0.0
@@ -88,6 +101,8 @@ func _ready() -> void:
 	_shower = b["shower"]
 	_spawn_player()
 	_spawn_ghouls()
+	_spawn_raiders()
+	_spawn_trader()
 	_setup_camera()
 	Sfx.stop_all_loops()
 	Sfx.follow = player
@@ -228,6 +243,36 @@ func _spawn_player() -> void:
 	add_child(player)
 
 
+func _spawn_raiders() -> void:
+	var camp := WorldBuilder.RAIDER_CAMP
+	for off in GUARD_OFFSETS:
+		raiders.append(_make_raider("guard", camp + off, camp))
+	for i in 2:
+		var r = _make_raider("patrol", WorldBuilder.RAIDER_PATROL[0] + Vector3(i * 1.5, 0, i * 1.0), camp + Vector3(0, 0.1, 4))
+		r.waypoints = WorldBuilder.RAIDER_PATROL
+		raiders.append(r)
+
+
+func _make_raider(role: String, pos: Vector3, home: Vector3):
+	var r := Raider.new()
+	r.main = self
+	r.target = player
+	r.role = role
+	r.position = pos
+	r.home = home
+	r.died.connect(_on_raider_died)
+	add_child(r)
+	return r
+
+
+func _spawn_trader() -> void:
+	trader = Trader.new()
+	trader.main = self
+	trader.position = WorldBuilder.TRADER_STOPS[0]["pos"]
+	add_child(trader)
+	trader.restock()
+
+
 func _spawn_ghouls() -> void:
 	for p in GHOUL_SPOTS:
 		var g := Ghoul.new()
@@ -268,6 +313,8 @@ func _process(delta: float) -> void:
 	_update_sound(delta)
 	_update_noise(delta)
 	_update_signature(delta)
+	_update_raids()
+	_update_world_bits(delta)
 	_update_hand()
 	_cleanup_piles()
 	_update_nearest()
@@ -396,8 +443,8 @@ func _attack() -> void:
 		_swing_hand()
 		Sfx.play("swing", null, -4.0, 0.15)
 		_noise(player.global_position, float(w["noise"]))
-		for g in ghouls:
-			if g.dead:
+		for g in get_tree().get_nodes_in_group("hittable"):
+			if g.dead or g.get("gone"):
 				continue
 			var to: Vector3 = g.global_position - player.global_position
 			to.y = 0.0
@@ -469,11 +516,11 @@ func _update_hand() -> void:
 	_hand.mesh = bm
 
 
-## Wakes ghouls within `radius` of `pos` (footsteps, swings, gunshots).
+## Wakes ghouls and raiders within `radius` of `pos` (footsteps, swings, gunshots).
 func _noise(pos: Vector3, radius: float) -> void:
 	if Game.zone != "surface":
 		return
-	for g in ghouls:
+	for g in ghouls + raiders:
 		if not g.dead and g.global_position.distance_to(pos) < radius:
 			g.hear(pos)
 
@@ -659,12 +706,21 @@ func _world_snapshot() -> Dictionary:
 	for p in get_tree().get_nodes_in_group("pile"):
 		if not p.items.is_empty():
 			piles.append({"name": p.container_name, "pos": _v3(p.global_position), "items": p.items})
+	var raider_states: Array = []
+	for r in raiders:
+		raider_states.append({"dead": r.dead, "pos": _v3(r.global_position), "hp": r.hp})
 	return {
 		"player": _v3(player.global_position),
 		"door_open": _door_open,
 		"containers": containers,
 		"ghouls": ghoul_states,
 		"piles": piles,
+		"raiders": raider_states,
+		"trader": {
+			"pos": _v3(trader.global_position), "stop": trader.stop, "waiting": trader.waiting,
+			"wait_left": trader.wait_left, "stock": trader.stock, "credit": trader.credit,
+			"stock_day": trader.stock_day, "hostile": trader.hostile, "dead": trader.dead, "gone": trader.gone,
+		},
 	}
 
 
@@ -687,6 +743,33 @@ func _apply_world(w: Dictionary) -> void:
 		for it in p["items"]:
 			items.append(Game.make_item(String(it["id"]), float(it["contam"])))
 		_make_pile(String(p["name"]), _to_v3(p["pos"]), items, String(p["name"]) != "Ghoul remains")
+	var rs: Array = w.get("raiders", [])
+	for i in mini(rs.size(), raiders.size()):
+		raiders[i].global_position = _to_v3(rs[i]["pos"])
+		raiders[i].hp = float(rs[i]["hp"])
+		if bool(rs[i]["dead"]):
+			raiders[i].lie_dead()
+	var t: Dictionary = w.get("trader", {})
+	if not t.is_empty():
+		trader.global_position = _to_v3(t["pos"])
+		trader.stop = int(t["stop"])
+		trader.waiting = bool(t["waiting"])
+		trader.wait_left = float(t["wait_left"])
+		trader.credit = int(t["credit"])
+		trader.stock_day = int(t["stock_day"])
+		trader.hostile = bool(t["hostile"])
+		trader.stock.clear()
+		for it in t["stock"]:
+			trader.stock.append(Game.make_item(String(it["id"]), float(it["contam"])))
+		if bool(t["dead"]):
+			trader.dead = true
+			trader.collision_layer = 0
+			trader.rotation.x = -PI / 2.0
+			trader.position.y = 0.3
+		if bool(t["gone"]):
+			trader.gone = true
+			trader.visible = false
+			trader.collision_layer = 0
 	if bool(w.get("door_open", false)):
 		_door_left.rotation.y = -deg_to_rad(DOOR_OPEN_ANGLE)
 		_door_right.rotation.y = deg_to_rad(DOOR_OPEN_ANGLE)
@@ -710,6 +793,108 @@ func load_game() -> void:
 	Game.booted = true
 	get_tree().paused = false
 	get_tree().reload_current_scene()
+
+
+# ---------------------------------------------------------------- raiders, raids, trader
+
+func _on_raider_died(r: Node3D) -> void:
+	Game.say("The raider drops.")
+	var items: Array = []
+	for id in DB.roll("raider", randi_range(2, 4), builder.rng):
+		items.append(Game.make_item(id, randf_range(0.0, 0.08)))
+	_make_pile("Raider's gear", r.global_position + Vector3(0, 0.3, 0), items, true)
+
+
+## Spawns a raid party when Game says one is coming; ends the raid when they're gone.
+func _update_raids() -> void:
+	if Game.raid_pending and not _raid_spawned:
+		_raid_spawned = true
+		_raid_breached = false
+		_door_warned = false
+		for i in 3:
+			var r = _make_raider("raid", WorldBuilder.RAID_ENTRY + Vector3(0, 0, i * 1.5 - 1.5), WorldBuilder.RAID_ENTRY)
+			raid_party.append(r)
+	if _raid_spawned:
+		var active := 0
+		for r in raid_party:
+			if is_instance_valid(r) and not r.dead and not r.gone:
+				active += 1
+		if active == 0:
+			_raid_spawned = false
+			Game.raid_pending = false
+			for r in raid_party:
+				if is_instance_valid(r) and r.gone:
+					r.queue_free()
+			raid_party.clear()
+			Game.bunker_say("The raid is over. The Scrappers are gone — for now.")
+
+
+## A raider hits the closed blast door.
+func batter_door(amount: float) -> void:
+	if Game.door_hp <= 0.0:
+		return
+	Game.door_hp = maxf(Game.door_hp - amount, 0.0)
+	Sfx.play("door_clunk", Vector3(0, 1.4, 0), 4.0, 0.2)
+	if not _door_warned:
+		_door_warned = true
+		Game.bunker_say("Something is battering the blast door!")
+	if Game.door_hp <= 0.0:
+		Game.bunker_say("The blast door gives way!")
+		_door_left.rotation.y = -deg_to_rad(DOOR_OPEN_ANGLE * 0.7)
+		_door_right.rotation.y = deg_to_rad(DOOR_OPEN_ANGLE * 0.5)
+		_door_open = true
+
+
+## Raiders reached an open (or broken) door: loot once, then the party leaves.
+func raid_breach() -> void:
+	if _raid_breached:
+		return
+	_raid_breached = true
+	Game.raid_loot()
+	for r in raid_party:
+		if not r.dead and r.state != "flee":
+			r.state = "leave"
+
+
+func _repair_door() -> void:
+	if Game.take_from(Game.inventory, "scrap").is_empty():
+		Game.say("You need scrap metal to patch the door.")
+		return
+	Game.door_hp = minf(Game.door_hp + 30.0, Game.DOOR_MAX_HP)
+	Sfx.play("door_clunk", Vector3(0, 1.4, 0))
+	Game.say("Door patched: %d %%." % int(Game.door_hp))
+	if Game.door_hp > 0.0 and _door_open and not _door_moving:
+		Game.say("The door can be closed again.")
+	Game.inventory_changed.emit()
+
+
+func open_trade(t) -> void:
+	if t.hostile or t.dead:
+		return
+	hud.open_trade(t)
+
+
+func trader_died(t) -> void:
+	Game.say("The trader is dead. His pack spills open.")
+	_make_pile("Trader's pack", t.global_position + Vector3(0, 0.3, 0), t.stock.duplicate(), true)
+	t.stock.clear()
+
+
+func _update_world_bits(delta: float) -> void:
+	if builder.camp_fire:
+		builder.camp_fire.light_energy = 2.2 + randf() * 0.8
+	if Game.zone == "surface" and not Game.camp_found and player.global_position.distance_to(WorldBuilder.RAIDER_CAMP) < 40.0:
+		Game.camp_found = true
+		Game.say("Rusted walls, a fire, voices: the Scrappers' camp. (Marked on your map — M.)")
+	# The red-forest canopy turns see-through while you're under it
+	if builder.crown_mat:
+		var in_forest := Game.zone == "surface" and WorldBuilder.FOREST.grow(3.0).has_point(Vector2(player.global_position.x, player.global_position.z))
+		var a := builder.crown_mat.albedo_color.a
+		builder.crown_mat.albedo_color.a = move_toward(a, 0.22 if in_forest else 1.0, delta * 2.0)
+	# Ash drifts with the wind
+	var wv := Game.wind_vec()
+	_ash.direction = Vector3(wv.x * (0.3 + Game.wind_strength), -1.0, wv.y * (0.3 + Game.wind_strength))
+	_ash.gravity = Vector3(wv.x, -0.3, wv.y) * (0.2 + Game.wind_strength * 1.5)
 
 
 func _is_indoors() -> bool:
@@ -778,6 +963,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			player.start_action("Swapping batteries", 2.0, Callable(Game, "replace_battery"))
 		else:
 			Game.toggle_flashlight()
+	elif event.is_action_pressed("map"):
+		hud.toggle_map()
 	elif event.is_action_pressed("quicksave"):
 		save_game()
 	elif event.is_action_pressed("quickload"):
@@ -810,11 +997,24 @@ func go_surface() -> void:
 func label_blast_door() -> String:
 	if _door_moving:
 		return "Blast door — moving..."
-	return "Blast door  [E close]" if _door_open else "Blast door  [E open]"
+	var hp := int(Game.door_hp)
+	if hp <= 0:
+		return "Blast door — WRECKED  [E patch with scrap metal]"
+	if hp < int(Game.DOOR_MAX_HP) and Game.count_in(Game.inventory, "scrap") > 0 and not _door_open:
+		return "Blast door — %d %%  [E patch with scrap]" % hp
+	var cond := "" if hp >= int(Game.DOOR_MAX_HP) else " — %d %%" % hp
+	return ("Blast door%s  [E close]" if _door_open else "Blast door%s  [E open]") % cond
 
 
 func use_blast_door() -> void:
 	if _door_moving:
+		return
+	var needs_patch := Game.door_hp <= 0.0 or (Game.door_hp < Game.DOOR_MAX_HP and not _door_open)
+	if needs_patch and Game.count_in(Game.inventory, "scrap") > 0:
+		player.start_action("Patching the blast door", 4.0, Callable(self, "_repair_door"))
+		return
+	if Game.door_hp <= 0.0:
+		Game.say("The door is wrecked. Bring scrap metal to patch it.")
 		return
 	if _door_open:
 		_swing_door(false)

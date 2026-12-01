@@ -38,6 +38,7 @@ var _nav_target := Vector3(INF, INF, INF)
 
 
 func _ready() -> void:
+	add_to_group("hittable")
 	_rng.randomize()
 	home = global_position
 	_goal = home

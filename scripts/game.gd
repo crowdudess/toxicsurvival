@@ -41,6 +41,11 @@ const LOW_PART := 30.0              # parts below this go on the shopping list
 # --- Flashlight
 const BATTERY_LIFE_SEC := 900.0     # real seconds of light per battery pair (15 min)
 
+# --- Raids (GDD §9.4): the bunker's signature builds "heat" with the Scrappers
+const RAID_THRESHOLD := 100.0
+const RAID_FIRST_DAY := 3           # no raid before day 3
+const DOOR_MAX_HP := 100.0
+
 # --- Saving
 const SAVE_PATH := "user://savegame.json"
 const SAVE_VERSION := 1
@@ -50,6 +55,8 @@ const SAVED_VARS := [
 	"filter_name", "player_dirty", "equipped", "pistol_mag", "flashlight_on", "flashlight_charge",
 	"fuel", "co2", "water", "food_stock", "bunker_contam", "world_seed",
 	"parts", "battery", "breakers", "gen_enabled", "missed_alerts",
+	"wind_angle", "wind_strength", "raid_heat", "raid_pending", "door_hp", "raids_seen",
+	"camp_found", "trader_heard_at",
 ]
 const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine"]
 
@@ -96,6 +103,14 @@ var quarantine: Array
 # World
 var hazard_zones: Array             # {pos: Vector3, r: float, rad: float, dust: float}
 var world_seed: int                 # same seed = same map, loot and scatter (used by saves)
+var wind_angle: float               # direction the wind blows TOWARD (radians, x/z plane)
+var wind_strength: float            # 0..1
+var raid_heat: float                # 0..RAID_THRESHOLD
+var raid_pending: bool              # a raid party has been sent; main.gd spawns it
+var door_hp: float                  # blast door; 0 = forced open
+var raids_seen: int
+var camp_found: bool                # the raider camp shows on the map once you've seen it
+var trader_heard_at: String         # last stop the trader announced on the radio
 
 # Session (not saved)
 var booted := false                 # title screen shown once per launch
@@ -132,6 +147,14 @@ func reset() -> void:
 	flashlight_on = false
 	flashlight_charge = 1.0
 	world_seed = randi()
+	wind_angle = randf() * TAU
+	wind_strength = 0.35
+	raid_heat = 0.0
+	raid_pending = false
+	door_hp = DOOR_MAX_HP
+	raids_seen = 0
+	camp_found = false
+	trader_heard_at = ""
 	fuel = 14.0
 	parts = {}
 	for m in MDB.MACHINES:
@@ -173,6 +196,7 @@ func _setup_input() -> void:
 		"equip_gun": [KEY_2],
 		"use_bandage": [KEY_H],
 		"flashlight": [KEY_L],
+		"map": [KEY_M],
 		"quicksave": [KEY_F5],
 		"quickload": [KEY_F9],
 		"quick_loot": [KEY_Q],
@@ -330,6 +354,9 @@ func sleep(hours: float) -> void:
 		_simulate(0.25)
 		if dead:
 			return
+		if raid_pending:
+			say("You wake with a start: voices on the radio.")
+			return
 	health = minf(health + 10.0, max_health())
 	say("You slept %d hours." % int(hours))
 
@@ -356,6 +383,8 @@ func _simulate(h: float) -> void:
 			_warn_bunker("part_" + m + pid, float(parts[m][pid]) < 25.0, "%s: %s is badly worn." % [MDB.MACHINES[m]["name"], pn.to_lower()])
 
 	_update_signature()
+	_simulate_wind(h)
+	_simulate_raid_heat(h)
 
 	# Needs
 	hunger = maxf(hunger - 2.5 * h, 0.0)
@@ -586,10 +615,12 @@ func _check_death() -> void:
 func surface_conditions(pos: Vector3) -> Vector2:
 	## Returns Vector2(rad mSv/h, dust multiplier) at a surface position.
 	var rad := BACKGROUND_RAD
-	var dust := OUTDOOR_DUST
+	# Wind: stronger wind lifts more ash, and blows each hot zone's plume downwind
+	var dust := OUTDOOR_DUST * (0.6 + 0.8 * wind_strength)
+	var wv := wind_vec()
 	for z in hazard_zones:
-		var zp: Vector3 = z["pos"]
-		var r: float = z["r"]
+		var r: float = float(z["r"]) * (1.0 + 0.4 * wind_strength)
+		var zp: Vector3 = z["pos"] + Vector3(wv.x, 0, wv.y) * wind_strength * float(z["r"]) * 0.6
 		var d := Vector2(pos.x - zp.x, pos.z - zp.z).length()
 		if d < r:
 			var f := 1.0 - d / r
@@ -752,6 +783,70 @@ func _update_signature() -> void:
 	if circuit_on("lights"):
 		s += 0.3
 	signature = clampf(s, 0.0, 1.0)
+
+func wind_vec() -> Vector2:
+	return Vector2(cos(wind_angle), sin(wind_angle))
+
+## Compass direction the wind comes FROM (-z is north) and its speed.
+func wind_text() -> String:
+	var from := -wind_vec()
+	var ang := fposmod(atan2(from.x, -from.y), TAU)
+	var dirs := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+	return "%s %d km/h" % [dirs[int(round(ang / (PI / 4.0))) % 8], int(5.0 + wind_strength * 35.0)]
+
+func _simulate_wind(h: float) -> void:
+	wind_angle += randf_range(-0.5, 0.5) * h
+	wind_strength = clampf(wind_strength + randf_range(-0.25, 0.25) * h, 0.05, 1.0)
+
+## Daytime exhaust is visible for kilometres; lights at night leak out of the blockhouse.
+func _simulate_raid_heat(h: float) -> void:
+	if raid_pending:
+		return
+	var heat := 0.0
+	if gen_running:
+		heat += 2.0 if not is_night() else 0.8
+		if part("generator", "bearing") < 25.0:
+			heat *= 1.4
+	if circuit_on("lights") and is_night():
+		heat += 1.5
+	if heat == 0.0:
+		raid_heat = maxf(raid_heat - 1.0 * h, 0.0)
+	else:
+		raid_heat = minf(raid_heat + heat * h, RAID_THRESHOLD)
+	_warn_bunker("heat_half", raid_heat > RAID_THRESHOLD * 0.6, "Radio chatter mentions smoke in your direction. Someone is watching the area.")
+	if raid_heat >= RAID_THRESHOLD and day() >= RAID_FIRST_DAY:
+		raid_pending = true
+		raid_heat = 0.0
+		raids_seen += 1
+		bunker_say("Scrappers on the open frequency: \"...smoke by the blockhouse. Going tonight.\" A raid is coming!")
+
+## Raiders got past the blast door: they take fuel, food and a few locker items.
+func raid_loot() -> void:
+	var taken: Array[String] = []
+	var f := fuel * 0.5
+	if f > 0.5:
+		fuel -= f
+		taken.append("%.0f L of fuel" % f)
+	var food := mini(food_stock, 3)
+	if food > 0:
+		food_stock -= food
+		taken.append("%d rations" % food)
+	for i in 3:
+		if locker.is_empty():
+			break
+		var it: Dictionary = locker.pop_at(randi() % locker.size())
+		taken.append(item_name(it).to_lower())
+	bunker_say("The raiders broke in and took: %s." % (", ".join(PackedStringArray(taken)) if not taken.is_empty() else "nothing worth having"))
+
+func item_value(item: Dictionary) -> int:
+	var v := float(info(item).get("value", 1))
+	return maxi(1, int(round(v * (1.0 - float(item["contam"]) * 0.8))))
+
+## Called by the trader when he sets up at a stop. You only hear it with the radio.
+func trader_arrived(trader_name: String, place: String) -> void:
+	if has_radio():
+		trader_heard_at = place
+		say("[RADIO] %s: \"Trader on the road. Set up at %s for a few hours. Fair prices.\"" % [trader_name, place])
 
 func has_radio() -> bool:
 	return count_in(inventory, "radio") > 0

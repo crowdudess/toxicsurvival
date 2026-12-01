@@ -24,6 +24,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 **Tests** (exit code 0 = pass):
 - `godot --headless --path . -s res://tools/test_save_and_paths.gd`: save/load round trip and ghoul pathfinding
 - `godot --headless --path . -s res://tools/test_bunker_systems.gd`: machine wear, fuel, battery, breakers, water, radio, signature
+- `godot --headless --path . --fixed-fps 60 -s res://tools/test_world_npcs.gd`: wind, trader route and barter, raider combat, a full raid
 
 **Controls**
 
@@ -40,6 +41,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | R | Reload pistol (uses a magazine) |
 | H | Use a bandage (+20 health) |
 | L | Flashlight on/off (loads new batteries if the old ones are dead) |
+| M | Area map |
 | F5 / F9 | Save / load (also autosaves when you return to the bunker and when you sleep) |
 | Esc | Close panels |
 | [ / ] | Darker / brighter |
@@ -65,6 +67,8 @@ scripts/world_builder.gd  procedural grey-box bunker + surface
 scripts/player.gd         movement, timed actions
 scripts/interactable.gd   anything usable with E
 scripts/ghoul.gd          ghoul AI: wander / investigate noise / chase / attack, navmesh pathing
+scripts/raider.gd         raider AI: guard / patrol / raid, ranged combat, flee
+scripts/trader.gd         wandering trader: route, radio announcements, stock
 scripts/sfx.gd            autoload: sound effects (placeholders from tools/synth_sounds.py)
 tools/                    screenshot capture, engine tests, sound synthesizer
 scripts/geiger.gd         procedural Geiger-counter audio

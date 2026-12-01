@@ -145,6 +145,18 @@ Every machine has wear parts (0–100 %). A part at 0 % stops its machine. Parts
 
 **Signature** (0–1): generator running 0.45, +0.25 with a dying bearing, lights on 0.3. At night it draws ghouls within 25 m × signature to prowl around the blockhouse every 6 s. Visible as exhaust smoke from the stack and light up the stairwell. Stop the generator and kill the lights to go dark (and live on battery).
 
-## 12. Phase 0 kill test
+## 12. The bigger world, wind, raiders and the trader
+
+**Map:** 220 × 220 m (was 120). Town around the bunker; **red forest** (NE): 150 dead red pines, 5 hot spots trapped under the canopy, a ranger station; **farm** (SW): farmhouse, barn, silo; **gas station** on the east road (fuel-heavy loot); **raider camp** (NW). 17 ghoul nests. **M** opens the area map; the camp appears on it once you've been within 40 m.
+
+**Wind** (random walk every game hour): open-air dust = 0.5 × (0.6 + 0.8 × strength) → 0.3–0.7. Each radiation zone's plume shifts downwind by 0.6 × radius × strength and grows up to +40 %. Shown as a HUD chip ("WIND NW 29 km/h") and on the map.
+
+**Raiders (Scrappers):** 3 camp guards + a 2-man road patrol (by day; back to camp at night). 90 HP (3 crowbar hits, 2 pistol shots). Sight 20 m by day, 9 m at night (20 m if your flashlight is on). Rifle: 16 m range, every ~1.8 s, 9–16 damage, hit chance 85 % − distance/30 − 20 % if you're moving − 20 % at night (min 12 %); 15 % chance a hit damages your mask. Every shot is a 35 m noise. They flee below 32 HP. Dead raiders drop a gear pile (ammo-heavy). The camp holds 3 well-stocked crates.
+
+**Raids:** raid heat per game hour: generator running +2 by day / +0.8 at night (×1.4 with a dying bearing), lights on at night +1.5, otherwise −1. At 100 (not before day 3) a radio warning goes out and 3 raiders march from the west road to the blast door. They batter it (door 100 HP, ~8 HP/s with three), then take half your fuel, up to 3 rations and 3 random locker items, and leave. An open door skips the battering. Patch the door with scrap metal (+30 each). Sleeping is interrupted when a raid is sent.
+
+**Trader (Mirek):** walks 4 stops (gas station, outside your blockhouse, farm, clinic) at 2 m/s and waits 3 game hours at each; announces himself on the radio. Barter only: he pays 50 % of value (less for contaminated goods: value × (1 − 0.8 × contamination)), sells at 100 %. Credit stays with him. Restocks 8–12 items each morning. Hit him once and he flees for good; kill him and his pack drops.
+
+## 13. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

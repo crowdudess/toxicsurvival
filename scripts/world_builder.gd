@@ -12,7 +12,21 @@ const Interactable = preload("res://scripts/interactable.gd")
 const DB = preload("res://scripts/item_db.gd")
 
 const BUNKER_ORIGIN := Vector3(-300, 0, 0)
-const WORLD_HALF := 60.0
+const WORLD_HALF := 110.0                           # 220 x 220 m surface
+
+# Regions of the bigger map (x, z, width, depth)
+const FOREST := Rect2(55, -105, 50, 55)             # contaminated forest, north-east
+const FARM := Rect2(-100, 52, 42, 34)                # farmstead, south-west
+const GAS_STATION := Vector3(82, 0, -6)              # on the east road
+const RAIDER_CAMP := Vector3(-80, 0, -65)            # Scrappers' camp, north-west
+const RAIDER_PATROL := [Vector3(-60, 0.1, -42), Vector3(-12, 0.1, -30), Vector3(-12, 0.1, 40), Vector3(-60, 0.1, 64)]
+const RAID_ENTRY := Vector3(-106, 0.1, 5)            # raid parties arrive along the west road
+const TRADER_STOPS := [
+	{"pos": Vector3(78, 0.1, 10), "name": "the gas station"},
+	{"pos": Vector3(9, 0.1, 10), "name": "the road outside your blockhouse"},
+	{"pos": Vector3(-66, 0.1, 69), "name": "the farm"},
+	{"pos": Vector3(30, 0.1, -36), "name": "the clinic"},
+]
 const LOW_WALL := 1.2
 
 # Bunker layout (x relative to BUNKER_ORIGIN): entry -14..-9 | decon -9..-4 | living -4..4 | machines 4..12
@@ -48,6 +62,11 @@ var root: Node3D
 var rng := RandomNumberGenerator.new()
 var roofed: Array = []            # {rect: Rect2, near: Node3D, far: Node3D}
 var loot_containers: Array = []   # surface containers in creation order (saved by index)
+var map_buildings: Array = []     # {rect: Rect2, kind: String} for the map panel
+var map_zones: Array = []         # {name, rect, color} for the map panel
+var map_roads: Array = []         # Rect2 (x/z) for the map panel
+var camp_fire: OmniLight3D
+var crown_mat: StandardMaterial3D   # shared by all red-forest crowns; main.gd fades it when you're inside
 var _mats := {}
 var _blocked: Array = []          # Rect2 areas kept free of random scatter
 
@@ -338,9 +357,15 @@ func build_surface(main: Node) -> Dictionary:
 	for s in [-1.0, 1.0]:
 		invisible_wall(Vector3(s * (WORLD_HALF + 1), 2, 0), Vector3(1, 6, WORLD_HALF * 2 + 4))
 		invisible_wall(Vector3(0, 2, s * (WORLD_HALF + 1)), Vector3(WORLD_HALF * 2 + 4, 6, 1))
-	# Roads
+	# Roads: the main east-west road, the north-south road, and tracks to the outlying places
 	box(Vector3(0, -0.19, 5), Vector3(WORLD_HALF * 2, 0.2, 6), C_ROAD, false)
 	box(Vector3(-12, -0.19, 0), Vector3(6, 0.2, WORLD_HALF * 2), C_ROAD, false)
+	box(Vector3(-56, -0.18, 70), Vector3(88, 0.2, 5), C_ROAD.lightened(0.08), false)       # farm road
+	box(Vector3(-80, -0.18, -25), Vector3(5, 0.2, 60), C_ROAD.lightened(0.08), false)      # camp road
+	box(Vector3(62, -0.18, -22), Vector3(4, 0.2, 54), Color(0.33, 0.29, 0.24), false)      # forest track
+	map_roads = [Rect2(-WORLD_HALF, 2, WORLD_HALF * 2, 6), Rect2(-15, -WORLD_HALF, 6, WORLD_HALF * 2),
+		Rect2(-100, 67.5, 88, 5), Rect2(-82.5, -55, 5, 60), Rect2(60, -49, 4, 54)]
+	map_zones.append({"name": "TOWN", "rect": Rect2(-50, -45, 100, 95), "color": Color(0.55, 0.50, 0.40)})
 
 	var door := _blockhouse(main)
 	_blocked.append(Rect2(-10, -15, 20, 24))
@@ -359,6 +384,10 @@ func build_surface(main: Node) -> Dictionary:
 	building(Vector3(-38, 0, 35), 14, 10, "industrial", "north")
 	building(Vector3(40, 0, 35), 9, 7, "garage", "north")
 
+	_forest()
+	_farm()
+	_gas_station()
+	_raider_camp()
 	_scatter()
 	return door
 
@@ -500,16 +529,26 @@ func hazard_zone(centre: Vector3, r: float, rad: float, dust: float) -> void:
 
 func building(centre: Vector3, w: float, d: float, kind: String, door: String) -> void:
 	_blocked.append(Rect2(centre.x - w / 2.0 - 2.0, centre.z - d / 2.0 - 2.0, w + 4.0, d + 4.0))
+	map_buildings.append({"rect": Rect2(centre.x - w / 2.0, centre.z - d / 2.0, w, d), "kind": kind})
 	box(centre + Vector3(0, -0.17, 0), Vector3(w, 0.2, d), Color(0.46, 0.42, 0.38), false)
 	var wall_color := C_BRICK
 	var h := 2.8
-	if kind == "industrial":
-		wall_color = Color(0.48, 0.50, 0.52)
-		h = 3.6
-	elif kind == "clinic":
-		wall_color = Color(0.72, 0.72, 0.68)
-	elif kind == "garage":
-		h = 3.2
+	match kind:
+		"industrial":
+			wall_color = Color(0.48, 0.50, 0.52)
+			h = 3.6
+		"clinic":
+			wall_color = Color(0.72, 0.72, 0.68)
+		"garage":
+			h = 3.2
+		"ranger":
+			wall_color = Color(0.42, 0.33, 0.24)
+		"gas_station":
+			wall_color = Color(0.70, 0.68, 0.62)
+			h = 3.0
+		"barn":
+			wall_color = Color(0.48, 0.20, 0.16)
+			h = 4.4
 	roofed_building(centre, w, d, h, wall_color, door)
 	omni(centre + Vector3(0, h - 0.4, 0), Color(0.85, 0.88, 0.85), 0.6, maxf(w, d))   # daylight through windows
 
@@ -529,6 +568,94 @@ func building(centre: Vector3, w: float, d: float, kind: String, door: String) -
 		loot_containers.append(container(pos, String(names[i % names.size()]), items, Vector3(1.2, 1.2, 0.7), C_WOOD))
 
 
+func dead_tree(p: Vector3, red: bool) -> void:
+	var h := rng.randf_range(2.2, 3.6) if not red else rng.randf_range(3.2, 5.0)
+	var bark := Color(0.30, 0.27, 0.24) if not red else Color(0.36, 0.19, 0.13)
+	cylinder(p, 0.16 if not red else 0.2, h, bark)
+	var branch := box(p + Vector3(0.3, h * 0.6, 0), Vector3(0.9, 0.08, 0.08), bark, false)
+	branch.rotation.z = 0.6
+	if red:
+		# Dead needles still hanging on: the rust-red crowns of the "red forest"
+		if crown_mat == null:
+			crown_mat = StandardMaterial3D.new()
+			crown_mat.albedo_color = Color(0.56, 0.25, 0.14)
+			crown_mat.roughness = 0.95
+			crown_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.6, 1.6, 1.6) * rng.randf_range(0.8, 1.15)
+		var crown := mesh_node(bm, crown_mat, p + Vector3(0, h - 1.4 + 0.8, 0))
+		crown.rotation.y = rng.randf() * TAU
+
+
+## North-east: red dead pines, radiation trapped in the canopy, a ranger station.
+func _forest() -> void:
+	map_zones.append({"name": "RED FOREST", "rect": FOREST, "color": Color(0.62, 0.28, 0.16)})
+	box(Vector3(FOREST.get_center().x, -0.185, FOREST.get_center().y), Vector3(FOREST.size.x, 0.2, FOREST.size.y), Color(0.33, 0.24, 0.18), false)
+	var station := Vector3(82, 0, -80)
+	building(station, 8, 6, "ranger", "south")
+	for i in 5:
+		var c := Vector3(rng.randf_range(FOREST.position.x + 8, FOREST.end.x - 8), 0, rng.randf_range(FOREST.position.y + 8, FOREST.end.y - 8))
+		hazard_zone(c, rng.randf_range(5.0, 8.0), rng.randf_range(18.0, 32.0), 1.0)
+	_blocked.append(FOREST)
+	var placed := 0
+	var tries := 0
+	while placed < 150 and tries < 1500:
+		tries += 1
+		var p := Vector3(rng.randf_range(FOREST.position.x + 1, FOREST.end.x - 1), 0, rng.randf_range(FOREST.position.y + 1, FOREST.end.y - 1))
+		if absf(p.x - station.x) < 7 and absf(p.z - station.z) < 6:
+			continue
+		if absf(p.x - 62) < 3:                        # keep the track clear
+			continue
+		dead_tree(p, true)
+		placed += 1
+
+
+## South-west: farmhouse, barn, silo, fences.
+func _farm() -> void:
+	map_zones.append({"name": "FARM", "rect": FARM, "color": Color(0.55, 0.50, 0.30)})
+	_blocked.append(FARM)
+	building(Vector3(-68, 0, 60), 9, 7, "house", "south")
+	building(Vector3(-88, 0, 61), 12, 9, "barn", "south")
+	cylinder(Vector3(-95, 0, 76), 2.0, 7.5, Color(0.55, 0.55, 0.52))
+	for i in 9:                                       # broken fence along the road
+		if i == 4:
+			continue
+		box(Vector3(-98 + i * 4.6, 0, 66.6), Vector3(3.8, 0.9, 0.15), C_WOOD.darkened(0.2))
+
+
+## East road: a small station shop and its pumps.
+func _gas_station() -> void:
+	map_zones.append({"name": "GAS STATION", "rect": Rect2(GAS_STATION.x - 9, GAS_STATION.z - 6, 18, 16), "color": Color(0.70, 0.62, 0.35)})
+	building(GAS_STATION, 8, 6, "gas_station", "south")
+	_blocked.append(Rect2(GAS_STATION.x - 10, GAS_STATION.z - 6, 20, 16))
+	for x in [-3.0, 3.0]:
+		box(GAS_STATION + Vector3(x, 0, 6.5), Vector3(0.8, 1.6, 0.6), Color(0.75, 0.20, 0.15))
+	cylinder(GAS_STATION + Vector3(6.5, 0, 6.5), 0.1, 5.0, C_METAL)
+	box(GAS_STATION + Vector3(6.5, 4.4, 6.5), Vector3(1.8, 1.0, 0.15), Color(0.85, 0.70, 0.20), false)
+
+
+## North-west: the Scrappers' camp. Rusted sheet walls, tents, barrels, a fire, good loot.
+func _raider_camp() -> void:
+	var c := RAIDER_CAMP
+	map_zones.append({"name": "RAIDER CAMP", "rect": Rect2(c.x - 12, c.z - 10, 24, 20), "color": Color(0.80, 0.25, 0.20), "hidden": true})
+	_blocked.append(Rect2(c.x - 14, c.z - 12, 28, 24))
+	var rust := Color(0.45, 0.28, 0.18)
+	walls(c, 22, 18, 1.6, rust, ["south", "east"], 4.0)
+	for t in [Vector3(-6, 0, -4), Vector3(0, 0, -5), Vector3(6, 0, -3)]:
+		box(c + t, Vector3(3.0, 1.5, 2.4), Color(0.38, 0.36, 0.26))
+	for b in [Vector3(-9, 0, 6), Vector3(-8, 0, 7), Vector3(9, 0, -7), Vector3(8.6, 0, 5)]:
+		cylinder(c + b, 0.4, 1.0, Color(0.30, 0.34, 0.30))
+	box(c + Vector3(0, 0, 2), Vector3(1.2, 0.3, 1.2), Color(0.20, 0.18, 0.16))       # fire pit
+	camp_fire = omni(c + Vector3(0, 1.0, 2), Color(1.0, 0.55, 0.25), 2.5, 11.0)
+	var names := ["Ammo crate", "Stolen supplies", "Scrap pile"]
+	for i in 3:
+		var pos := c + Vector3(-7 + i * 7, 0, -7.6)
+		var items: Array = []
+		for id in DB.roll("raider_camp", rng.randi_range(3, 5), rng):
+			items.append(Game.make_item(id, rng.randf() * 0.04))
+		loot_containers.append(container(pos, names[i], items, Vector3(1.4, 1.0, 0.8), Color(0.35, 0.30, 0.20)))
+
+
 func _free_spot() -> Vector3:
 	for attempt in 40:
 		var p := Vector3(rng.randf_range(-WORLD_HALF + 2, WORLD_HALF - 2), 0, rng.randf_range(-WORLD_HALF + 2, WORLD_HALF - 2))
@@ -545,14 +672,10 @@ func _free_spot() -> Vector3:
 
 func _scatter() -> void:
 	# Dead trees
-	for i in 45:
-		var p := _free_spot()
-		var h := rng.randf_range(2.2, 3.6)
-		cylinder(p, 0.16, h, Color(0.30, 0.27, 0.24))
-		var branch := box(p + Vector3(0.3, h * 0.6, 0), Vector3(0.9, 0.08, 0.08), Color(0.30, 0.27, 0.24), false)
-		branch.rotation.z = 0.6
+	for i in 120:
+		dead_tree(_free_spot(), false)
 	# Car wrecks
-	for i in 10:
+	for i in 28:
 		var p := _free_spot()
 		var car := Node3D.new()
 		car.position = p
@@ -562,7 +685,7 @@ func _scatter() -> void:
 		box(Vector3.ZERO, Vector3(4.0, 0.9, 1.8), rust, true, car)
 		box(Vector3(-0.3, 0.9, 0), Vector3(2.0, 0.6, 1.6), rust.darkened(0.25), false, car)
 	# Rubble
-	for i in 30:
+	for i in 80:
 		var p := _free_spot()
 		var s := rng.randf_range(0.4, 1.2)
 		var r := box(p, Vector3(s, s * 0.5, s * 0.8), C_CONCRETE.darkened(rng.randf() * 0.3), true)

@@ -107,6 +107,54 @@ func _run() -> void:
 	await _shot("16_blockhouse_night_signature")
 	game.game_minutes = 9.0 * 60.0 + 50.0
 
+	# 17-21. The bigger world
+	game.game_minutes = 10.0 * 60.0
+	game.mask_filter = 0.8
+	_teleport(Vector3(72.0, 0.1, -70.0))
+	await _shot("17_red_forest")
+	game.game_minutes = 16.0 * 60.0
+	_teleport(main.WorldBuilder.RAIDER_CAMP + Vector3(5.0, 0.1, 13.0))
+	await _wait(40)
+	await _shot("18_raider_camp")
+	_teleport(Vector3(26.0, 0.1, 8.0))
+	main.trader.global_position = Vector3(28.0, 0.1, 9.5)
+	main.trader.waiting = true
+	main.trader.wait_left = 99.0
+	game.inventory.append(game.make_item("bearing"))
+	game.inventory.append(game.make_item("fuel_can", 0.3))
+	main.trader.credit = 12
+	await _wait(5)
+	main.open_trade(main.trader)
+	await _shot("19_trader_barter")
+	main.hud.close_all()
+	game.camp_found = true
+	game.trader_heard_at = "the clinic"
+	game.wind_angle = 0.6
+	game.wind_strength = 0.7
+	_teleport(Vector3(30.0, 0.1, 20.0))
+	main.hud.toggle_map()
+	await _shot("20_area_map")
+	main.hud.close_all()
+	# Raid at the blast door, seen from inside the blockhouse
+	main._door_left.rotation.y = 0.0
+	main._door_right.rotation.y = 0.0
+	main._door_open = false
+	game.door_hp = 55.0
+	game.game_minutes = 21.0 * 60.0
+	_teleport(Vector3(1.5, 0.1, -2.5))
+	for i in 3:
+		var r = main._make_raider("raid", Vector3(-1.6 + i * 1.6, 0.1, 2.0 + (i % 2) * 0.6), main.WorldBuilder.RAID_ENTRY)
+		main.raid_party.append(r)
+	main._raid_spawned = true
+	await _wait(60)
+	await _shot("21_raid_at_the_door")
+	for r in main.raid_party:
+		r.queue_free()
+	main.raid_party.clear()
+	main._raid_spawned = false
+	game.door_hp = 100.0
+	game.game_minutes = 9.0 * 60.0 + 50.0
+
 	# 10. Back below: decon chamber with a dirty haul
 	main._enter_zone("bunker", o + Vector3(-7.4, 0.1, 0.8))
 	game.player_dirty = true

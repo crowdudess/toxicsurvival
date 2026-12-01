@@ -8,6 +8,8 @@ extends CanvasLayer
 const InventoryPanel = preload("res://scripts/ui/inventory_panel.gd")
 const DeconPanel = preload("res://scripts/ui/decon_panel.gd")
 const MachinePanel = preload("res://scripts/ui/machine_panel.gd")
+const TradePanel = preload("res://scripts/ui/trade_panel.gd")
+const MapPanel = preload("res://scripts/ui/map_panel.gd")
 const UI = preload("res://scripts/ui/ui_util.gd")
 const LOG_LINES := 6
 
@@ -15,6 +17,9 @@ var main                           # main.gd (untyped to avoid a preload cycle)
 var inventory: InventoryPanel
 var decon: DeconPanel
 var machine: MachinePanel
+var trade: TradePanel
+var map: MapPanel
+var _wind_chip: PanelContainer
 
 # Status card
 var _clock: Label
@@ -87,6 +92,12 @@ func _ready() -> void:
 	machine = MachinePanel.new()
 	machine.main = main
 	root.add_child(machine)
+	trade = TradePanel.new()
+	trade.main = main
+	root.add_child(trade)
+	map = MapPanel.new()
+	map.main = main
+	root.add_child(map)
 	_build_board(root)
 	_build_death(root)
 	_build_title(root)
@@ -119,6 +130,8 @@ func _build_status(root: Control) -> void:
 	_power_chip = UI.chip("POWER ON", UI.GREEN)
 	chips.add_child(_zone_chip)
 	chips.add_child(_power_chip)
+	_wind_chip = UI.chip("WIND", UI.TEXT)
+	chips.add_child(_wind_chip)
 
 
 func _build_log(root: Control) -> void:
@@ -361,9 +374,19 @@ func open_machine(m: String, node: Node3D) -> void:
 	_board.visible = false
 	machine.open(m, node)
 
+func open_trade(t) -> void:
+	inventory.close()
+	machine.close()
+	trade.open(t)
+
+func toggle_map() -> void:
+	map.toggle()
+
 func close_all() -> void:
 	inventory.close()
 	machine.close()
+	trade.close()
+	map.visible = false
 	decon.visible = false
 	_board.visible = false
 
@@ -377,6 +400,8 @@ func _process(_delta: float) -> void:
 	_clock.text = Game.clock_text().to_upper()
 	UI.set_chip(_zone_chip, "SURFACE" if surface else "BUNKER", UI.YELLOW if surface else UI.TEXT)
 	UI.set_chip(_power_chip, "POWER ON" if Game.power_on else "POWER OFF", UI.GREEN if Game.power_on else UI.RED)
+	UI.set_chip(_wind_chip, "WIND " + Game.wind_text(), UI.YELLOW if Game.wind_strength > 0.65 else UI.TEXT)
+	_wind_chip.visible = surface
 
 	# Dosimeter
 	var rate: float = Game.dose_rate
@@ -444,7 +469,7 @@ func _process(_delta: float) -> void:
 		_busy_bar.visible = true
 		_busy_bar.value = (1.0 - p.busy_left / p.busy_total) * 100.0
 		_prompt_text.text = p.busy_label + "..."
-	elif inventory.visible or decon.visible or _board.visible or machine.visible:
+	elif inventory.visible or decon.visible or _board.visible or machine.visible or trade.visible or map.visible:
 		_prompt_panel.visible = false
 	elif main.nearest and not p.scripted:
 		_prompt_panel.visible = true
