@@ -41,6 +41,8 @@ var _nav_target := Vector3(INF, INF, INF)
 
 func _ready() -> void:
 	add_to_group("hittable")
+	collision_layer = 2                  # characters: don't block sight rays
+	collision_mask = 3
 	add_to_group("ghoul")
 	_rng.randomize()
 	home = global_position

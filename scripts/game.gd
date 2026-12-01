@@ -197,6 +197,7 @@ func _setup_input() -> void:
 		"use_bandage": [KEY_H],
 		"flashlight": [KEY_L],
 		"map": [KEY_M],
+		"toggle_fog": [KEY_F3],
 		"quicksave": [KEY_F5],
 		"quickload": [KEY_F9],
 		"quick_loot": [KEY_Q],

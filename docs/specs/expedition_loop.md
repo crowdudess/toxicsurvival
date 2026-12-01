@@ -159,6 +159,15 @@ Every machine has wear parts (0–100 %). A part at 0 % stops its machine. Parts
 
 **Trader (Mirek):** walks 4 stops (gas station, outside your blockhouse, farm, clinic) at 2 m/s and waits 3 game hours at each; announces himself on the radio. Barter only: he pays 50 % of value (less for contaminated goods: value × (1 − 0.8 × contamination)), sells at 100 %. Credit stays with him. Restocks 8–12 items each morning. Hit him once and he flees for good; kill him and his pack drops.
 
-## 13. Phase 0 kill test
+## 13. Line of sight (fog of war)
+
+Project Zomboid–style vision, everywhere (surface and bunker):
+- **View cone** of ~120° in the direction you face; a **2.6 m awareness radius** around you ignores the cone (but not walls).
+- **Walls, cars, trees and closed doors block sight**: 180 rays around you each frame at chest height (1 m) against static geometry; anything behind the first hit is darkened. Creatures don't block sight.
+- **View range:** 34 m by day falling to 8 m at night; your flashlight beam extends it to 18 m within its 18° half-angle. In the bunker: 34 m with the lights circuit on, 6 m in the dark.
+- **Unseen creatures aren't drawn** (ghouls, raiders, the trader, bodies). You still hear them. That's what the Geiger counter, footsteps, shrieks and gunshots are for.
+- Fogged areas are darkened, not erased (remembered terrain). **F3** toggles it.
+
+## 14. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

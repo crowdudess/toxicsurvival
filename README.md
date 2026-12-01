@@ -42,6 +42,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | H | Use a bandage (+20 health) |
 | L | Flashlight on/off (loads new batteries if the old ones are dead) |
 | M | Area map |
+| F3 | Toggle line-of-sight fog |
 | F5 / F9 | Save / load (also autosaves when you return to the bunker and when you sleep) |
 | Esc | Close panels |
 | [ / ] | Darker / brighter |

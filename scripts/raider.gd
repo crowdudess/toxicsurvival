@@ -52,6 +52,8 @@ var _pick_t := 0.0
 
 func _ready() -> void:
 	add_to_group("hittable")
+	collision_layer = 2                  # characters: don't block sight rays
+	collision_mask = 3
 	add_to_group("raider")
 	_rng.randomize()
 	if home == Vector3.ZERO:

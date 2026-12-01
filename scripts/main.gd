@@ -24,6 +24,16 @@ const GHOUL_SPOTS := [
 ## Camp guards stand around the fire; the patrol starts on the camp road.
 const GUARD_OFFSETS := [Vector3(-4, 0.1, 1), Vector3(4, 0.1, 3), Vector3(1, 0.1, -2)]
 
+# Line-of-sight fog of war
+const VIS_RAYS := 180                               # one sight ray every 2 degrees
+const VIS_MAX := 36.0                               # metres; matches max_dist in vision.gdshader
+const VIS_HALF_FOV := 1.05                          # ~120 degree view cone
+const VIS_NEAR := 2.6                               # always aware of what's right around you
+const VIS_TORCH_HALF := 0.32
+const VIS_TORCH_DIST := 18.0
+const LAYER_WORLD := 1                              # static geometry (walls, cars, trees): blocks sight
+const LAYER_CHARACTERS := 2                         # player, ghouls, raiders, trader: don't block sight
+
 const DOOR_OPEN_ANGLE := 100.0                      # degrees each blast-door leaf swings outward
 const DOOR_SWING_TIME := 1.6
 const SHOWER_TIME := 3.0
@@ -73,6 +83,13 @@ var _decon_was_open := false
 var _smoke: CPUParticles3D
 var _glow: OmniLight3D
 var _signature_t := 0.0
+var _vision_mat: ShaderMaterial
+var _vis_img: Image
+var _vis_tex: ImageTexture
+var _vis_dist := PackedFloat32Array()
+var _vis_query: PhysicsRayQueryParameters3D
+var _view_dist := 34.0
+var _fog_on := true
 var _noise_t := 0.0
 var _hand: MeshInstance3D
 var _hand_kind := "?"
@@ -240,6 +257,8 @@ func _spawn_player() -> void:
 	_hand = MeshInstance3D.new()
 	_hand.position = Vector3(0.32, 1.0, 0.25)
 	player.add_child(_hand)
+	player.collision_layer = LAYER_CHARACTERS
+	player.collision_mask = LAYER_WORLD | LAYER_CHARACTERS
 	add_child(player)
 
 
@@ -293,6 +312,86 @@ func _setup_camera() -> void:
 	add_child(camera)
 	camera.current = true
 	player.camera = camera
+	_setup_vision()
+
+
+## Full-screen quad running shaders/vision.gdshader, fed with a ring of sight-ray distances.
+func _setup_vision() -> void:
+	_vis_dist.resize(VIS_RAYS)
+	_vis_dist.fill(VIS_MAX)
+	_vis_img = Image.create(VIS_RAYS, 1, false, Image.FORMAT_RF)
+	_vis_img.fill(Color(1, 0, 0))
+	_vis_tex = ImageTexture.create_from_image(_vis_img)
+	_vision_mat = ShaderMaterial.new()
+	_vision_mat.shader = load("res://shaders/vision.gdshader")
+	_vision_mat.set_shader_parameter("vis_tex", _vis_tex)
+	_vision_mat.set_shader_parameter("max_dist", VIS_MAX)
+	_vision_mat.set_shader_parameter("half_fov", VIS_HALF_FOV)
+	_vision_mat.set_shader_parameter("near_radius", VIS_NEAR)
+	_vision_mat.set_shader_parameter("torch_half", VIS_TORCH_HALF)
+	_vision_mat.set_shader_parameter("torch_dist", VIS_TORCH_DIST)
+	_vision_mat.set_shader_parameter("compat", 1.0 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 0.0)
+	var quad := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(2, 2)
+	quad.mesh = qm
+	quad.material_override = _vision_mat
+	quad.extra_cull_margin = 16384.0
+	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	quad.position = Vector3(0, 0, -1)
+	camera.add_child(quad)
+	_vis_query = PhysicsRayQueryParameters3D.new()
+	_vis_query.collision_mask = LAYER_WORLD
+
+
+func _update_vision() -> void:
+	var p := player.global_position
+	var from := p + Vector3(0, 1.0, 0)
+	var space := get_world_3d().direct_space_state
+	for i in VIS_RAYS:
+		var a := (float(i) + 0.5) / VIS_RAYS * TAU
+		_vis_query.from = from
+		_vis_query.to = from + Vector3(sin(a), 0, cos(a)) * VIS_MAX
+		var hit := space.intersect_ray(_vis_query)
+		var d := VIS_MAX if hit.is_empty() else from.distance_to(hit["position"])
+		_vis_dist[i] = d
+		_vis_img.set_pixel(i, 0, Color(d / VIS_MAX, 0, 0))
+	_vis_tex.update(_vis_img)
+
+	if Game.zone == "surface":
+		_view_dist = lerpf(8.0, 34.0, _daylight)
+	else:
+		_view_dist = 34.0 if Game.circuit_on("lights") else 6.0
+	_vision_mat.set_shader_parameter("player_pos", p)
+	_vision_mat.set_shader_parameter("facing", player.rotation.y)
+	_vision_mat.set_shader_parameter("view_dist", _view_dist)
+	_vision_mat.set_shader_parameter("torch_on", 1.0 if Game.flashlight_lit() else 0.0)
+	_vision_mat.set_shader_parameter("strength", 0.72 if _fog_on else 0.0)
+
+	# Creatures you can't see aren't drawn (you still hear them)
+	for n in ghouls + raiders + raid_party + [trader]:
+		if is_instance_valid(n) and not n.get("gone"):
+			n.visible = sees(n.global_position)
+
+
+## Same test as the shader: is this world point in your line of sight right now?
+func sees(pos: Vector3) -> bool:
+	if not _fog_on:
+		return true
+	var p := player.global_position
+	var d := Vector2(pos.x - p.x, pos.z - p.z)
+	var dist := d.length()
+	var ang := atan2(d.x, d.y)
+	var i := int(fposmod(ang, TAU) / TAU * VIS_RAYS) % VIS_RAYS
+	if dist > _vis_dist[i] + 0.6:
+		return false
+	if dist < VIS_NEAR:
+		return true
+	var da := absf(angle_difference(player.rotation.y, ang))
+	var reach := _view_dist
+	if Game.flashlight_lit() and da < VIS_TORCH_HALF:
+		reach = maxf(reach, VIS_TORCH_DIST)
+	return da <= VIS_HALF_FOV and dist <= reach
 
 
 func _cam_target() -> Vector3:
@@ -315,6 +414,7 @@ func _process(delta: float) -> void:
 	_update_signature(delta)
 	_update_raids()
 	_update_world_bits(delta)
+	_update_vision()
 	_update_hand()
 	_cleanup_piles()
 	_update_nearest()
@@ -969,6 +1069,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			player.start_action("Swapping batteries", 2.0, Callable(Game, "replace_battery"))
 		else:
 			Game.toggle_flashlight()
+	elif event.is_action_pressed("toggle_fog"):
+		_fog_on = not _fog_on
+		Game.say("Line-of-sight fog %s" % ("on" if _fog_on else "off"))
 	elif event.is_action_pressed("map"):
 		hud.toggle_map()
 	elif event.is_action_pressed("quicksave"):

@@ -34,6 +34,8 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	add_to_group("hittable")
+	collision_layer = 2                  # characters: don't block sight rays
+	collision_mask = 3
 	_rng.randomize()
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
