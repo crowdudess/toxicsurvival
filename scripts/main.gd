@@ -48,7 +48,7 @@ var _shower: CPUParticles3D
 var _shower_left := 0.0
 var _decon_hold := 0.0                              # keeps the automatic door open after a cycle
 var _locked_warned := false
-var _brightness := 1.15
+var _brightness := 1.0
 var ghouls: Array = []
 var _noise_t := 0.0
 var _hand: MeshInstance3D
@@ -81,9 +81,9 @@ func _ready() -> void:
 	_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
 	_apply_post()
 	Game.say("Day 1. The radio is silent. Check the status board, then gear up.")
-	Game.say("WASD move · Shift sprint · E use · I/Tab inventory · Q grab needed · F swap filter")
-	Game.say("Combat: click/Space attack (aims at mouse) · 1 crowbar · 2 pistol · R reload · H bandage")
-	Game.say("Display: [ / ] brightness · F2 toggle the retro filter")
+	Game.say("WASD move · Shift sprint · E use · I inventory · F swap filter")
+	Game.say("Click attack · 1 crowbar · 2 pistol · R reload · H bandage")
+	Game.say("[ ] brightness · F2 retro filter")
 
 
 # ---------------------------------------------------------------- setup
@@ -91,24 +91,22 @@ func _ready() -> void:
 func _setup_environment() -> void:
 	_env_surface = Environment.new()
 	_env_surface.background_mode = Environment.BG_COLOR
-	_env_surface.background_color = Color(0.55, 0.57, 0.55)
+	_env_surface.background_color = Color(0.30, 0.31, 0.29)
 	_env_surface.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env_surface.ambient_light_color = Color(0.72, 0.76, 0.76)
-	_env_surface.ambient_light_energy = 1.1
-	_env_surface.fog_enabled = true
-	_env_surface.fog_light_color = Color(0.66, 0.70, 0.66)
-	_env_surface.fog_density = 0.004
+	_env_surface.ambient_light_color = Color(0.62, 0.68, 0.70)
+	_env_surface.ambient_light_energy = 0.55
+	_env_surface.fog_enabled = false            # an ortho camera turns depth fog into a flat grey wash
 	_env_surface.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	_env_surface.tonemap_exposure = 1.15
+	_env_surface.tonemap_exposure = 1.0
 
 	_env_bunker = Environment.new()
 	_env_bunker.background_mode = Environment.BG_COLOR
 	_env_bunker.background_color = Color(0.04, 0.04, 0.04)
 	_env_bunker.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env_bunker.ambient_light_color = Color(0.60, 0.55, 0.48)
-	_env_bunker.ambient_light_energy = 0.9
+	_env_bunker.ambient_light_color = Color(0.55, 0.50, 0.44)
+	_env_bunker.ambient_light_energy = 0.55
 	_env_bunker.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	_env_bunker.tonemap_exposure = 1.15
+	_env_bunker.tonemap_exposure = 1.0
 
 	_world_env = WorldEnvironment.new()
 	_world_env.environment = _env_surface
@@ -116,8 +114,8 @@ func _setup_environment() -> void:
 
 	_sun = DirectionalLight3D.new()
 	_sun.rotation_degrees = Vector3(-28, -30, 0)
-	_sun.light_color = Color(1.0, 0.95, 0.85)
-	_sun.light_energy = 1.6
+	_sun.light_color = Color(1.0, 0.92, 0.80)
+	_sun.light_energy = 1.25
 	_sun.shadow_enabled = true
 	add_child(_sun)
 
@@ -249,7 +247,7 @@ func _update_lights(delta: float) -> void:
 	for l in _bunker_lights:
 		var light: OmniLight3D = l
 		light.visible = powered
-	_env_bunker.ambient_light_energy = 0.9 if powered else 0.3
+	_env_bunker.ambient_light_energy = 0.55 if powered else 0.2
 	# Red emergency light pulses on battery when power is out
 	_emergency.light_energy = 0.0 if powered else 0.8 + 0.6 * sin(_flicker_t * 4.0)
 
@@ -682,8 +680,8 @@ func _enter_zone(zone: String, pos: Vector3) -> void:
 	_sun.visible = surface
 	_ash.visible = surface
 	_ash.emitting = surface
-	_post.set_shader_parameter("tint", Vector3(0.95, 1.0, 0.97) if surface else Vector3(1.06, 0.98, 0.9))
-	_post.set_shader_parameter("desaturate", 0.35 if surface else 0.1)
+	_post.set_shader_parameter("tint", Vector3(0.97, 1.0, 0.98) if surface else Vector3(1.03, 0.99, 0.94))
+	_post.set_shader_parameter("desaturate", 0.25 if surface else 0.05)
 	camera.global_position = _cam_target()
 	hud.close_all()
 	if surface:

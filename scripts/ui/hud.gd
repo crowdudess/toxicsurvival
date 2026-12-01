@@ -114,7 +114,7 @@ func _build_log(root: Control) -> void:
 	_log_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_log_box.add_theme_constant_override("separation", 2)
 	root.add_child(_log_box)
-	UI.place(_log_box, 0, 0, 0, 0, 16, 104, 560, 300)
+	UI.place(_log_box, 0, 0, 0, 0, 16, 104, 660, 300)
 	for i in LOG_LINES:
 		var l := UI.label("", 14)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -258,7 +258,7 @@ func _build_death(root: Control) -> void:
 	_death = ColorRect.new()
 	(_death as ColorRect).color = Color(0.05, 0.0, 0.0, 0.75)
 	root.add_child(_death)
-	_death.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var card := PanelContainer.new()
 	_death.add_child(card)
 	UI.place(card, 0.5, 0.5, 0.5, 0.5, -280, -120, 280, 120)
@@ -374,6 +374,8 @@ func _process(_delta: float) -> void:
 		_busy_bar.visible = true
 		_busy_bar.value = (1.0 - p.busy_left / p.busy_total) * 100.0
 		_prompt_text.text = p.busy_label + "..."
+	elif inventory.visible or decon.visible or _board.visible:
+		_prompt_panel.visible = false
 	elif main.nearest and not p.scripted:
 		_prompt_panel.visible = true
 		_prompt_key.visible = true
@@ -401,8 +403,19 @@ func _update_slot(b: Button, id: String, key: String, title: String, extra: Stri
 		b.remove_theme_color_override("font_color")
 
 
+var _last_msg := ""
+var _repeat := 1
+
+
 func _on_message(text: String) -> void:
-	_log.append(text)
+	# Collapse repeats ("The ghoul rakes you.  ×3") instead of flooding the log
+	if text == _last_msg and not _log.is_empty():
+		_repeat += 1
+		_log[_log.size() - 1] = "%s  ×%d" % [text, _repeat]
+	else:
+		_last_msg = text
+		_repeat = 1
+		_log.append(text)
 	while _log.size() > LOG_LINES:
 		_log.remove_at(0)
 	# Newest line at the bottom, brightest; older lines fade out.

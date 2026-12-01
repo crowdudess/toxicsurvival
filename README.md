@@ -6,6 +6,15 @@ Solo project, **Godot 4.3+**, PC / Steam.
 - Design: [`docs/GDD.md`](docs/GDD.md)
 - Phase 0 tuning numbers: [`docs/specs/expedition_loop.md`](docs/specs/expedition_loop.md)
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Bunker](docs/screenshots/01_bunker_living_area.png) | ![Blockhouse](docs/screenshots/05_surface_blockhouse.png) |
+| ![Inventory](docs/screenshots/02_inventory_equipment_chest.png) | ![Decon](docs/screenshots/10_decontamination.png) |
+
+Regenerate them with `tools/capture_screenshots.gd` (see the comment at the top of the file).
+
 ## Phase 0 grey-box prototype
 
 Everything is built from code with primitive shapes. There is no imported art yet. A post-process shader (`shaders/post.gdshader`) gives the grey-box its look and will unify free asset packs later.

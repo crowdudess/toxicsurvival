@@ -37,7 +37,7 @@ const STAIRS_BOTTOM := Vector3(0, -2.85, -10.1)
 
 const C_CONCRETE := Color(0.55, 0.53, 0.49)
 const C_BUNKER_FLOOR := Color(0.34, 0.33, 0.30)
-const C_GROUND := Color(0.40, 0.38, 0.33)
+const C_GROUND := Color(0.36, 0.34, 0.29)
 const C_ROAD := Color(0.24, 0.24, 0.24)
 const C_BRICK := Color(0.52, 0.38, 0.32)
 const C_HAZARD_YELLOW := Color(0.92, 0.76, 0.18)
@@ -317,11 +317,11 @@ func build_bunker(main: Node) -> Dictionary:
 
 	var lights: Array = []
 	var amber := Color(1.0, 0.78, 0.52)
-	lights.append(omni(o + Vector3(-11.5, 2.6, 0), Color(0.95, 0.92, 0.85), 2.2, 8.0))
-	lights.append(omni(o + Vector3(-6.5, 2.6, 0), Color(0.85, 0.95, 1.0), 2.4, 8.0))
-	lights.append(omni(o + Vector3(-1.5, 2.6, -1), amber, 2.6, 10.0))
-	lights.append(omni(o + Vector3(2.0, 2.6, 1.5), amber, 2.0, 9.0))
-	lights.append(omni(o + Vector3(8, 2.6, 0), amber, 2.4, 10.0))
+	lights.append(omni(o + Vector3(-11.5, 2.8, 0), Color(0.95, 0.92, 0.85), 1.3, 8.0))
+	lights.append(omni(o + Vector3(-6.5, 2.8, 0), Color(0.85, 0.95, 1.0), 1.2, 8.0))
+	lights.append(omni(o + Vector3(-1.5, 2.8, -1), amber, 1.6, 10.0))
+	lights.append(omni(o + Vector3(2.0, 2.8, 1.5), amber, 1.2, 9.0))
+	lights.append(omni(o + Vector3(8, 2.8, 0), amber, 1.5, 10.0))
 	var emergency := omni(o + Vector3(0, 2.4, 0), Color(1.0, 0.1, 0.05), 0.0, 16.0)
 	var decon_light := omni(o + Vector3(DECON_DOOR_X - 0.6, 1.9, 0), Color(1, 0.2, 0.1), 1.5, 3.0)
 	return {"lights": lights, "emergency": emergency, "decon_door": door, "decon_light": decon_light, "shower": shower}
@@ -440,7 +440,14 @@ func hazard_zone(centre: Vector3, r: float, rad: float, dust: float) -> void:
 	disc.bottom_radius = r
 	disc.height = 0.02
 	disc.radial_segments = 48
-	mesh_node(disc, mat(Color(0.45, 0.85, 0.30), 0.0, 0.12), centre + Vector3(0, 0.03, 0))
+	# Two faint layers: a wide sickly stain and a stronger core, instead of one flat disc
+	mesh_node(disc, mat(Color(0.55, 0.70, 0.25), 0.0, 0.05), centre + Vector3(0, 0.03, 0))
+	var core := CylinderMesh.new()
+	core.top_radius = r * 0.5
+	core.bottom_radius = r * 0.5
+	core.height = 0.02
+	core.radial_segments = 40
+	mesh_node(core, mat(Color(0.60, 0.80, 0.25), 0.0, 0.07), centre + Vector3(0, 0.04, 0))
 
 	var p := CPUParticles3D.new()
 	p.amount = int(r * 14.0)
