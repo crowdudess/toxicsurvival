@@ -216,6 +216,28 @@ Wounds sit on a body part (head 8 %, torso 25 %, each limb ~17 %) and are listed
 
 **Medical bay:** a new room east of the machine room. It has the cot (E: health panel + rest), a medical cabinet (2 bandages, 2 disinfectant, a suture kit, forceps, a splint), a sink and an IV stand. Supplies: the clinic (disinfectant, sutures, antibiotics, forceps, splints), ranger station, houses, the trader.
 
-## 16. Phase 0 kill test
+## 16. Weapons
+
+All stats are data in `scripts/item_db.gd`. Each gun keeps its own magazine; **R** reloads the gun in hand with its own ammo (one ammo item = one full magazine). Hotbar: **1** melee · **2** pistol · **3** long gun (press again to cycle).
+
+| Weapon | Damage | Range | Fire rate | Noise | Magazine / ammo | Where |
+|---|---|---|---|---|---|---|
+| Crowbar | 34 | 1.8 m | 0.75 s | 6 m | — | start |
+| Machete | 40 | 1.9 m | 0.6 s | 4 m | — | farmhouse, ranger station, garages |
+| Sledgehammer | 75 | 2.1 m | 1.4 s | 9 m | — (4.5 kg) | barn, garages |
+| Pistol | 55 | 18 m, 2° spread | 0.4 s | 40 m | 8 · 9 mm magazine | start, police, garages, raiders |
+| Pump shotgun | 7 × 16 (falls off past 6 m, down to 25 %) | 14 m, 7° spread | 0.9 s | 55 m | 6 · 12-gauge shells | police, farmhouse, raider drops |
+| Hunting rifle | 110 (one-shots a ghoul) | 34 m, 0.4° | 1.4 s | 65 m | 5 · .308 rounds | barn, ranger station, raider drops |
+| Assault rifle | 28, **full auto** (spread grows +0.7° per shot, up to +8°) | 24 m, 2.5° | 0.11 s | 50 m | 30 · 7.62 magazine | police armory, raider camp (rare) |
+
+Melee damage is ×0.6 with a broken arm. Guns don't degrade yet.
+
+**Raiders** carry a rifle (16 m, 9–16 damage) or a shotgun (9 m, 14–30 damage up close, very accurate inside 5 m): guards rifle/shotgun/rifle, the patrol one of each, raid parties lead with a shotgun. A dead raider drops his gun 18 % of the time and its ammo 50 %.
+
+**Police station** (town, north of the road): gun locker, evidence locker, desk, armory cage: pistol and shotgun ammo, shotguns, rarely an assault rifle. A ghoul nests at its door.
+
+**Ammo:** loot, raiders and Mirek (shells, .308, 7.62). With the *Reloading manual* at the workbench: 9 mm (scrap + gunpowder), shells (scrap + gunpowder + cloth), .308 (scrap + 2 gunpowder, Mechanics 2).
+
+## 17. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

@@ -43,7 +43,7 @@ func _run() -> void:
 	for z in main.builder.map_zones:
 		names.append(z["name"])
 	_check(names.has("RED FOREST") and names.has("FARM") and names.has("GAS STATION") and names.has("RAIDER CAMP"), "new regions exist: %s" % ", ".join(PackedStringArray(names)))
-	_check(main.ghouls.size() == 17 and main.raiders.size() == 5, "17 ghouls and 5 raiders spawned")
+	_check(main.ghouls.size() == 18 and main.raiders.size() == 5, "18 ghouls and 5 raiders spawned")
 
 	# ---------- wind moves the plume and changes open-air dust
 	game.wind_angle = 0.0                       # blowing toward +x

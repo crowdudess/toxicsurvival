@@ -67,6 +67,7 @@ var _busy_bar: ProgressBar
 # Weapon slots
 var _slot_melee: Button
 var _slot_gun: Button
+var _slot_long: Button
 # Overlays
 var _board: PanelContainer
 var _board_label: Label
@@ -276,12 +277,13 @@ func _build_slots(root: Control) -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 8)
 	root.add_child(bar)
-	UI.place(bar, 1, 1, 1, 1, -440, -70, -14, -14)
+	UI.place(bar, 1, 1, 1, 1, -620, -70, -14, -14)
 	bar.alignment = BoxContainer.ALIGNMENT_END
-	_slot_melee = UI.make_button("", Callable(Game, "toggle_equip").bind("crowbar"))
-	_slot_gun = UI.make_button("", Callable(Game, "toggle_equip").bind("pistol"))
-	for b in [_slot_melee, _slot_gun]:
-		b.custom_minimum_size = Vector2(200, 56)
+	_slot_melee = UI.make_button("", Callable(Game, "cycle_slot").bind("melee"))
+	_slot_gun = UI.make_button("", Callable(Game, "cycle_slot").bind("sidearm"))
+	_slot_long = UI.make_button("", Callable(Game, "cycle_slot").bind("long"))
+	for b in [_slot_melee, _slot_gun, _slot_long]:
+		b.custom_minimum_size = Vector2(196, 56)
 		b.add_theme_font_size_override("font_size", 15)
 		bar.add_child(b)
 
@@ -425,6 +427,11 @@ func open_workbench() -> void:
 	machine.close()
 	craft.open(true)
 
+## True while any big panel is open (used to stop full-auto fire while clicking in menus).
+func panel_open() -> bool:
+	return inventory.visible or decon.visible or _board.visible or machine.visible or trade.visible \
+		or map.visible or craft.visible or health.visible or _title.visible or _death.visible
+
 func close_all() -> void:
 	inventory.close()
 	machine.close()
@@ -508,8 +515,9 @@ func _process(_delta: float) -> void:
 	_torch_val.text = ("ON %d%%" if Game.flashlight_lit() else "off %d%%") % int(Game.flashlight_charge * 100.0)
 
 	# Weapon slots
-	_update_slot(_slot_melee, "crowbar", "1", "CROWBAR", "")
-	_update_slot(_slot_gun, "pistol", "2", "PISTOL", "%d / 8  ·  %d mag" % [Game.pistol_mag, Game.count_in(Game.inventory, "ammo_box")])
+	_update_slot(_slot_melee, "melee", "1", "MELEE")
+	_update_slot(_slot_gun, "sidearm", "2", "PISTOL")
+	_update_slot(_slot_long, "long", "3", "LONG GUN")
 
 	# Prompt / timed action
 	var p = main.player
@@ -533,12 +541,21 @@ func _process(_delta: float) -> void:
 		_board_label.text = Game.status_report()
 
 
-func _update_slot(b: Button, id: String, key: String, title: String, extra: String) -> void:
-	var carried := Game.count_in(Game.inventory, id) > 0
+## One hotbar slot: the weapon it holds (cycles if you carry several) and its ammo.
+func _update_slot(b: Button, slot: String, key: String, title: String) -> void:
+	var id: String = Game.slot_display(slot)
+	var carried := id != ""
 	var active := carried and Game.equipped == id
-	b.text = "%s   %s%s" % [key, title, ("\n" + extra) if extra != "" and carried else ""]
 	if not carried:
 		b.text = "%s   %s\nnot carried" % [key, title]
+	else:
+		var w: Dictionary = Game.DB.ITEMS[id]
+		var wname := String(w["name"]).get_slice(" (", 0).to_upper()
+		var many := "  ⟳" if Game.slot_weapons(slot).size() > 1 else ""
+		if w["kind"] == "gun":
+			b.text = "%s   %s%s\n%d / %d  ·  +%d" % [key, wname, many, Game.mag(id), int(w["mag"]), Game.count_in(Game.inventory, String(w["ammo"]))]
+		else:
+			b.text = "%s   %s%s" % [key, wname, many]
 	b.disabled = not carried
 	if active:
 		b.add_theme_stylebox_override("normal", UI.box(Color(0.32, 0.27, 0.10), UI.AMBER, 2, 3, 6))

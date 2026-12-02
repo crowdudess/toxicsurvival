@@ -24,6 +24,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 **Tests** (exit code 0 = pass):
 - `godot --headless --path . -s res://tools/test_save_and_paths.gd`: save/load round trip and ghoul pathfinding
 - `godot --headless --path . -s res://tools/test_bunker_systems.gd`: machine wear, fuel, battery, breakers, water, radio, signature
+- `godot --headless --path . --fixed-fps 60 -s res://tools/test_weapons.gd`: every gun, ammo and reloads, full-auto, hotbar, raider weapons
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_injuries.gd`: wounds, bleeding, infection, bullets, fractures, medical bay
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_crafting.gd`: recipes, workbench, manuals, skills, improvised parts, gear
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_world_npcs.gd`: wind, trader route and barter, raider combat, a full raid
@@ -39,8 +40,8 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | Q | Grab everything the bunker needs from a container (★ items) |
 | F | Swap mask filter (3 s, mask open) |
 | Left click / Space | Attack toward the mouse cursor |
-| 1 / 2 | Crowbar / pistol |
-| R | Reload pistol (uses a magazine) |
+| 1 / 2 / 3 | Melee / pistol / long gun (press again to cycle if you carry several) |
+| R | Reload the gun in hand (each gun uses its own ammo) |
 | H | Health panel: wounds and treatment (E at the medical cot in the bunker) |
 | L | Flashlight on/off (loads new batteries if the old ones are dead) |
 | C | Crafting (also E at the workbench in the machine room) |

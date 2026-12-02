@@ -22,6 +22,7 @@ const FLEE_HP := 32.0
 var main                            # main.gd: tracers, noise, door
 var target: Node3D                  # the player
 var role := "guard"
+var weapon := "rifle"               # "rifle": long range, steady · "shotgun": short range, brutal up close
 var home: Vector3
 var waypoints: Array = []
 var hp := MAX_HP
@@ -78,7 +79,10 @@ func _ready() -> void:
 	_add_mesh(_capsule(0.3, 1.75), _mat, Vector3(0, 0.875, 0))
 	_add_mesh(_sphere(0.17), _solid(Color(0.14, 0.12, 0.11)), Vector3(0, 1.62, 0.03))
 	_add_mesh(_box(Vector3(0.62, 0.12, 0.62)), _solid(Color(0.75, 0.12, 0.10)), Vector3(0, 1.2, 0))
-	_add_mesh(_box(Vector3(0.06, 0.08, 0.9)), _solid(Color(0.12, 0.12, 0.12)), Vector3(0.26, 1.15, 0.3))
+	if weapon == "shotgun":
+		_add_mesh(_box(Vector3(0.08, 0.1, 0.7)), _solid(Color(0.30, 0.22, 0.15)), Vector3(0.26, 1.15, 0.25))
+	else:
+		_add_mesh(_box(Vector3(0.06, 0.08, 0.9)), _solid(Color(0.12, 0.12, 0.12)), Vector3(0.26, 1.15, 0.3))
 
 
 func _capsule(r: float, h: float) -> CapsuleMesh:
@@ -236,7 +240,7 @@ func _physics_process(delta: float) -> void:
 			if foe == null:
 				state = _default_state()
 			else:
-				var in_sight := dist < FIRE_RANGE and _can_see(foe)
+				var in_sight := dist < fire_range() and _can_see(foe)
 				if in_sight:
 					_last_seen = foe.global_position
 					_lose_timer = 8.0
@@ -317,6 +321,10 @@ func _at_door(delta: float) -> void:
 		main.batter_door(4.0)
 
 
+func fire_range() -> float:
+	return 9.0 if weapon == "shotgun" else FIRE_RANGE
+
+
 func _shoot(dist: float) -> void:
 	if _fire_cd > 0.0:
 		return
@@ -325,6 +333,8 @@ func _shoot(dist: float) -> void:
 		_shoot_ghoul(dist)
 		return
 	var chance := 0.85 - dist / 30.0
+	if weapon == "shotgun":
+		chance = 0.95 - dist / 12.0                    # a spread of pellets rarely misses up close
 	if main.player.is_moving:
 		chance -= 0.2
 	if Game.is_night():
@@ -335,7 +345,10 @@ func _shoot(dist: float) -> void:
 	Sfx.play("gunshot", from, -2.0, 0.1)
 	main._noise(global_position, 35.0)
 	if _rng.randf() < chance:
-		Game.damage(_rng.randf_range(9.0, 16.0), "Shot by a raider.")
+		var dmg := _rng.randf_range(9.0, 16.0)
+		if weapon == "shotgun":
+			dmg = _rng.randf_range(14.0, 30.0) * clampf(1.0 - (dist - 4.0) / 8.0, 0.35, 1.0)
+		Game.damage(dmg, "Shot by a raider.")
 		Game.gunshot_wound()
 		Sfx.play("hit", null, -3.0, 0.2)
 		if Game.mask_filter > 0.0 and _rng.randf() < 0.15:

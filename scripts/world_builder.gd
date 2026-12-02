@@ -400,6 +400,7 @@ func build_surface(main: Node) -> Dictionary:
 	building(Vector3(35, 0, -25), 10, 8, "clinic", "south")
 	building(Vector3(-38, 0, 35), 14, 10, "industrial", "north")
 	building(Vector3(40, 0, 35), 9, 7, "garage", "north")
+	building(Vector3(0, 0, 29), 10, 8, "police", "north")         # gun locker: the best place for weapons
 
 	_forest()
 	_farm()
@@ -566,6 +567,9 @@ func building(centre: Vector3, w: float, d: float, kind: String, door: String) -
 		"barn":
 			wall_color = Color(0.48, 0.20, 0.16)
 			h = 4.4
+		"police":
+			wall_color = Color(0.40, 0.45, 0.55)
+			h = 3.2
 	roofed_building(centre, w, d, h, wall_color, door)
 	omni(centre + Vector3(0, h - 0.4, 0), Color(0.85, 0.88, 0.85), 0.6, maxf(w, d))   # daylight through windows
 
@@ -631,7 +635,7 @@ func _forest() -> void:
 func _farm() -> void:
 	map_zones.append({"name": "FARM", "rect": FARM, "color": Color(0.55, 0.50, 0.30)})
 	_blocked.append(FARM)
-	building(Vector3(-68, 0, 60), 9, 7, "house", "south")
+	building(Vector3(-68, 0, 60), 9, 7, "farmhouse", "south")
 	building(Vector3(-88, 0, 61), 12, 9, "barn", "south")
 	cylinder(Vector3(-95, 0, 76), 2.0, 7.5, Color(0.55, 0.55, 0.52))
 	for i in 9:                                       # broken fence along the road

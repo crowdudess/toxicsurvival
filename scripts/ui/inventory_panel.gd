@@ -266,8 +266,8 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 			if Game.has_flashlight():
 				return UI.small_button("Load", Callable(self, "_timed").bind("Swapping batteries", 2.0, Callable(Game, "replace_battery").bind(item)))
 		"ammo":
-			if Game.equipped == "pistol" and Game.weapon_ready():
-				return UI.small_button("Reload", Callable(self, "_timed").bind("Reloading", 1.8, Callable(Game, "reload_pistol")), 66)
+			if Game.weapon_ready() and Game.is_gun(Game.equipped) and DB.ITEMS[Game.equipped]["ammo"] == id:
+				return UI.small_button("Reload", Callable(self, "_timed").bind("Reloading", float(DB.ITEMS[Game.equipped]["reload"]), Callable(Game, "reload_weapon")), 66)
 	return null
 
 

@@ -20,6 +20,8 @@ const GHOUL_SPOTS := [
 	# red forest, farm, gas station
 	Vector3(70, 0.1, -62), Vector3(92, 0.1, -70), Vector3(76, 0.1, -96), Vector3(98, 0.1, -56),
 	Vector3(-74, 0.1, 54), Vector3(-93, 0.1, 72), Vector3(88, 0.1, -14),
+	# police station
+	Vector3(4, 0.1, 21),
 ]
 ## Camp guards stand around the fire; the patrol starts on the camp road.
 const GUARD_OFFSETS := [Vector3(-4, 0.1, 1), Vector3(4, 0.1, 3), Vector3(1, 0.1, -2)]
@@ -93,6 +95,7 @@ var _fog_on := true
 var _noise_t := 0.0
 var _hand: MeshInstance3D
 var _hand_kind := "?"
+var _bloom := 0.0                                    # extra spread (deg) built up by sustained fire
 var _filter_on := true
 
 
@@ -265,16 +268,18 @@ func _spawn_player() -> void:
 
 func _spawn_raiders() -> void:
 	var camp := WorldBuilder.RAIDER_CAMP
-	for off in GUARD_OFFSETS:
-		raiders.append(_make_raider("guard", camp + off, camp))
+	var guard_guns := ["rifle", "shotgun", "rifle"]
+	for i in GUARD_OFFSETS.size():
+		raiders.append(_make_raider("guard", camp + GUARD_OFFSETS[i], camp, guard_guns[i]))
 	for i in 2:
-		var r = _make_raider("patrol", WorldBuilder.RAIDER_PATROL[0] + Vector3(i * 1.5, 0, i * 1.0), camp + Vector3(0, 0.1, 4))
+		var r = _make_raider("patrol", WorldBuilder.RAIDER_PATROL[0] + Vector3(i * 1.5, 0, i * 1.0), camp + Vector3(0, 0.1, 4), "shotgun" if i == 0 else "rifle")
 		r.waypoints = WorldBuilder.RAIDER_PATROL
 		raiders.append(r)
 
 
-func _make_raider(role: String, pos: Vector3, home: Vector3):
+func _make_raider(role: String, pos: Vector3, home: Vector3, weapon := "rifle"):
 	var r := Raider.new()
+	r.weapon = weapon
 	r.main = self
 	r.target = player
 	r.role = role
@@ -418,6 +423,7 @@ func _process(delta: float) -> void:
 	_update_world_bits(delta)
 	_update_vision()
 	_update_hand()
+	_update_autofire(delta)
 	_cleanup_piles()
 	_update_nearest()
 	_ash.global_position = player.global_position + Vector3(0, 8, 0)
@@ -514,7 +520,12 @@ func _update_roofs() -> void:
 
 # ---------------------------------------------------------------- combat & noise
 
+var _aim_override = null                              # tests can aim without a mouse
+
+
 func _aim_dir() -> Vector3:
+	if _aim_override != null:
+		return _aim_override
 	var mp := get_viewport().get_mouse_position()
 	var plane := Plane(Vector3.UP, player.global_position.y + 1.0)
 	var hit = plane.intersects_ray(camera.project_ray_origin(mp), camera.project_ray_normal(mp))
@@ -533,7 +544,7 @@ func _attack() -> void:
 	if Game.dead or player.scripted or player.busy_left > 0.0 or player.attack_cd > 0.0:
 		return
 	if not Game.weapon_ready():
-		Game.say("Nothing in hand. Press 1 (crowbar) or 2 (pistol).")
+		Game.say("Nothing in hand. 1 melee · 2 pistol · 3 long gun.")
 		return
 	var w: Dictionary = DB.ITEMS[Game.equipped]
 	var dir := _aim_dir()
@@ -554,23 +565,35 @@ func _attack() -> void:
 				g.hit(float(w["damage"]) * randf_range(0.85, 1.15) * Game.arm_factor())
 		return
 
-	if Game.pistol_mag <= 0:
+	var gun := Game.equipped
+	if Game.mag(gun) <= 0:
 		Game.say("Click. Empty — press R to reload.")
 		Sfx.play("click")
+		player.attack_cd = 0.3
 		return
-	Game.pistol_mag -= 1
-	Sfx.play("gunshot", null, 0.0, 0.05)
+	Game.mags[gun] = Game.mag(gun) - 1
+	# Each gun sounds a little different: a deep boom for the shotgun, a sharp crack for the rifle
+	Sfx.play_pitched("gunshot", {"shotgun": 0.75, "hunting_rifle": 0.85, "assault_rifle": 1.15}.get(gun, 1.0), 2.0 if gun != "pistol" else 0.0)
 	_noise(player.global_position, float(w["noise"]))
-	var end := origin + dir * float(w["range"])
-	var q := PhysicsRayQueryParameters3D.create(origin, end)
-	q.exclude = [player.get_rid()]
-	var res := get_world_3d().direct_space_state.intersect_ray(q)
-	if not res.is_empty():
-		end = res["position"]
-		var col = res["collider"]
-		if col != null and col.has_method("hit"):
-			col.hit(float(w["damage"]))
-	_tracer(origin, end)
+	var spread := deg_to_rad(float(w.get("spread", 1.0)) + _bloom)
+	if w.get("auto", false):
+		_bloom = minf(_bloom + 0.7, 8.0)               # sustained fire walks the muzzle off target
+	var space := get_world_3d().direct_space_state
+	for i in int(w.get("pellets", 1)):
+		var d := dir.rotated(Vector3.UP, randf_range(-spread, spread))
+		var end := origin + d * float(w["range"])
+		var q := PhysicsRayQueryParameters3D.create(origin, end)
+		q.exclude = [player.get_rid()]
+		var res := space.intersect_ray(q)
+		if not res.is_empty():
+			end = res["position"]
+			var col = res["collider"]
+			if col != null and col.has_method("hit"):
+				var dmg := float(w["damage"])
+				if w.has("falloff"):                    # shotgun pellets lose punch with distance
+					dmg *= clampf(1.0 - (origin.distance_to(end) - float(w["falloff"])) / 8.0, 0.25, 1.0)
+				col.hit(dmg)
+		_tracer(origin, end)
 
 
 func _tracer(a: Vector3, b: Vector3) -> void:
@@ -602,19 +625,35 @@ func _swing_hand() -> void:
 	tw.tween_property(_hand, "rotation:x", 0.0, 0.2)
 
 
+## Full-auto weapons keep firing while the attack button is held; spread recovers when you stop.
+func _update_autofire(delta: float) -> void:
+	_bloom = maxf(_bloom - delta * 10.0, 0.0)
+	if not Game.weapon_ready() or not DB.ITEMS[Game.equipped].get("auto", false):
+		return
+	if Input.is_action_pressed("attack") and not hud.panel_open():
+		_attack()
+
+
 func _update_hand() -> void:
 	var k := Game.equipped if Game.weapon_ready() else ""
 	if k == _hand_kind:
 		return
 	_hand_kind = k
 	_hand.visible = k != ""
+	# Rough silhouettes until there's real art: length, thickness, colour
+	var looks := {
+		"crowbar": [Vector3(0.05, 0.05, 0.8), Color(0.62, 0.16, 0.12)],
+		"machete": [Vector3(0.03, 0.09, 0.7), Color(0.70, 0.72, 0.72)],
+		"sledgehammer": [Vector3(0.14, 0.14, 0.95), Color(0.35, 0.30, 0.25)],
+		"pistol": [Vector3(0.06, 0.12, 0.26), Color(0.12, 0.12, 0.12)],
+		"shotgun": [Vector3(0.07, 0.10, 0.95), Color(0.30, 0.22, 0.15)],
+		"hunting_rifle": [Vector3(0.06, 0.09, 1.15), Color(0.40, 0.28, 0.16)],
+		"assault_rifle": [Vector3(0.08, 0.13, 0.9), Color(0.16, 0.17, 0.15)],
+	}
+	var look: Array = looks.get(k, [Vector3(0.06, 0.12, 0.26), Color(0.12, 0.12, 0.12)])
 	var bm := BoxMesh.new()
-	if k == "crowbar":
-		bm.size = Vector3(0.05, 0.05, 0.8)
-		_hand.material_override = builder.mat(Color(0.62, 0.16, 0.12))
-	else:
-		bm.size = Vector3(0.06, 0.12, 0.26)
-		_hand.material_override = builder.mat(Color(0.12, 0.12, 0.12))
+	bm.size = look[0]
+	_hand.material_override = builder.mat(look[1])
 	_hand.mesh = bm
 
 
@@ -906,6 +945,12 @@ func _on_raider_died(r: Node3D) -> void:
 	var items: Array = []
 	for id in DB.roll("raider", randi_range(2, 4), builder.rng):
 		items.append(Game.make_item(id, randf_range(0.0, 0.08)))
+	# Sometimes the gun survives, and there's usually some of its ammo
+	var gun: String = "shotgun" if r.weapon == "shotgun" else "hunting_rifle"
+	if randf() < 0.18:
+		items.append(Game.make_item(gun, 0.02))
+	if randf() < 0.5:
+		items.append(Game.make_item("shells" if gun == "shotgun" else "rifle_ammo", 0.02))
 	_make_pile("Raider's gear", r.global_position + Vector3(0, 0.3, 0), items, true)
 
 
@@ -916,7 +961,7 @@ func _update_raids() -> void:
 		_raid_breached = false
 		_door_warned = false
 		for i in 3:
-			var r = _make_raider("raid", WorldBuilder.RAID_ENTRY + Vector3(0, 0, i * 1.5 - 1.5), WorldBuilder.RAID_ENTRY)
+			var r = _make_raider("raid", WorldBuilder.RAID_ENTRY + Vector3(0, 0, i * 1.5 - 1.5), WorldBuilder.RAID_ENTRY, "shotgun" if i == 0 else "rifle")
 			raid_party.append(r)
 	if _raid_spawned:
 		var active := 0
@@ -1036,14 +1081,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact"):
 		_interact()
 	elif event.is_action_pressed("reload"):
-		if not Game.weapon_ready() or Game.equipped != "pistol":
-			Game.say("Draw the pistol first (2).")
-		elif Game.pistol_mag < 8:
-			player.start_action("Reloading", 1.8, Callable(Game, "reload_pistol"))
+		if not Game.weapon_ready() or not Game.is_gun(Game.equipped):
+			Game.say("Draw a gun first (2 or 3).")
+		elif Game.needs_reload():
+			player.start_action("Reloading", float(DB.ITEMS[Game.equipped]["reload"]), Callable(Game, "reload_weapon"))
 	elif event.is_action_pressed("equip_melee"):
-		Game.equip("crowbar")
+		Game.cycle_slot("melee")
 	elif event.is_action_pressed("equip_gun"):
-		Game.equip("pistol")
+		Game.cycle_slot("sidearm")
+	elif event.is_action_pressed("equip_long"):
+		Game.cycle_slot("long")
 	elif event.is_action_pressed("use_bandage"):
 		hud.toggle_health()
 	elif event.is_action_pressed("inventory"):

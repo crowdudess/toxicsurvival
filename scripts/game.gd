@@ -55,7 +55,7 @@ const SAVE_VERSION := 1
 ## Plain values written to / read from the save file as-is.
 const SAVED_VARS := [
 	"game_minutes", "zone", "health", "hunger", "thirst", "dose", "mask_filter", "filter_life",
-	"filter_name", "player_dirty", "equipped", "pistol_mag", "flashlight_on", "flashlight_charge",
+	"filter_name", "player_dirty", "equipped", "mags", "flashlight_on", "flashlight_charge",
 	"fuel", "co2", "water", "food_stock", "bunker_contam", "world_seed",
 	"parts", "battery", "breakers", "gen_enabled", "missed_alerts",
 	"wind_angle", "wind_strength", "raid_heat", "raid_pending", "door_hp", "raids_seen",
@@ -97,7 +97,7 @@ var filter_drain_per_sec: float
 var player_dirty: bool              # body/clothes carry fallout until showered
 var inventory: Array
 var equipped: String                # item id of the weapon in hand ("" = none)
-var pistol_mag: int                 # rounds in the pistol
+var mags: Dictionary                # gun id -> rounds loaded (each gun keeps its own magazine)
 var flashlight_on: bool
 var flashlight_charge: float        # 0..1 of the current batteries
 
@@ -170,7 +170,7 @@ func reset() -> void:
 	inventory = [make_item("crowbar"), make_item("pistol"), make_item("flashlight"), make_item("mask_filter"),
 		make_item("ration"), make_item("water_bottle")]
 	equipped = "crowbar"
-	pistol_mag = 8
+	mags = {"pistol": 8}
 	flashlight_on = false
 	flashlight_charge = 1.0
 	world_seed = randi()
@@ -229,6 +229,7 @@ func _setup_input() -> void:
 		"reload": [KEY_R],
 		"equip_melee": [KEY_1],
 		"equip_gun": [KEY_2],
+		"equip_long": [KEY_3],
 		"use_bandage": [KEY_H],
 		"flashlight": [KEY_L],
 		"map": [KEY_M],
@@ -536,19 +537,60 @@ func weapon_ready() -> bool:
 
 func weapon_text() -> String:
 	if not weapon_ready():
-		return "Weapon: none  [1 crowbar · 2 pistol]"
-	if equipped == "pistol":
-		return "Weapon: Pistol %d/8  (+%d mag)  [R reload]" % [pistol_mag, count_in(inventory, "ammo_box")]
-	return "Weapon: %s" % String(DB.ITEMS[equipped]["name"])
+		return "Weapon: none  [1 melee · 2 pistol · 3 long gun]"
+	var w: Dictionary = DB.ITEMS[equipped]
+	if w["kind"] == "gun":
+		return "Weapon: %s %d/%d  (+%d)  [R reload]" % [String(w["name"]), mag(equipped), int(w["mag"]), count_in(inventory, String(w["ammo"]))]
+	return "Weapon: %s" % String(w["name"])
 
-func reload_pistol() -> void:
-	if take_from(inventory, "ammo_box").is_empty():
-		say("No magazines left.")
+func mag(gun: String) -> int:
+	return int(mags.get(gun, 0))
+
+func is_gun(id: String) -> bool:
+	return DB.ITEMS.has(id) and DB.ITEMS[id]["kind"] == "gun"
+
+## Weapons you carry for a hotbar slot ("melee", "sidearm", "long"), in a stable order.
+func slot_weapons(slot: String) -> Array:
+	var out: Array = []
+	for id in DB.ITEMS:
+		if DB.ITEMS[id].get("slot", "") == slot and count_in(inventory, id) > 0:
+			out.append(id)
+	return out
+
+## Hotbar key: equip the slot's weapon, or the next one if you carry several.
+func cycle_slot(slot: String) -> void:
+	var ws := slot_weapons(slot)
+	if ws.is_empty():
+		say("No %s weapon carried." % slot)
 		return
-	pistol_mag = 8
+	var i := ws.find(equipped)
+	equip(String(ws[(i + 1) % ws.size()]) if i >= 0 else String(ws[0]))
+
+## The weapon shown in a hotbar slot: the equipped one if it belongs there, else the first carried.
+func slot_display(slot: String) -> String:
+	var ws := slot_weapons(slot)
+	if ws.has(equipped):
+		return equipped
+	return String(ws[0]) if not ws.is_empty() else ""
+
+func needs_reload() -> bool:
+	return weapon_ready() and is_gun(equipped) and mag(equipped) < int(DB.ITEMS[equipped]["mag"])
+
+func reload_weapon() -> void:
+	if not weapon_ready() or not is_gun(equipped):
+		return
+	var w: Dictionary = DB.ITEMS[equipped]
+	if take_from(inventory, String(w["ammo"])).is_empty():
+		say("No %s left." % String(DB.ITEMS[w["ammo"]]["name"]).to_lower())
+		return
+	mags[equipped] = int(w["mag"])
 	Sfx.play("reload")
-	say("Reloaded. 8 rounds.")
+	say("Reloaded: %d rounds." % int(w["mag"]))
 	inventory_changed.emit()
+
+## Kept for older callers.
+func reload_pistol() -> void:
+	reload_weapon()
 
 func id_of(item: Dictionary) -> String:
 	return String(item["id"])
@@ -882,7 +924,8 @@ func apply_state(data: Dictionary) -> void:
 	for v in SAVED_VARS:
 		if st.has(v):
 			set(v, st[v])
-	pistol_mag = int(pistol_mag)
+	for k in mags.keys():
+		mags[k] = int(mags[k])
 	food_stock = int(food_stock)
 	world_seed = int(world_seed)
 	for a in SAVED_ARRAYS:

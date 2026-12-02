@@ -58,6 +58,19 @@ func play(sound: String, pos = null, volume_db := 0.0, pitch_jitter := 0.08) -> 
 	p.call("play")
 
 
+## Flat one-shot at a given pitch (e.g. each gun's report).
+func play_pitched(sound: String, pitch: float, volume_db := 0.0) -> void:
+	if not _streams.has(sound):
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = _streams[sound]
+	p.volume_db = volume_db
+	p.pitch_scale = pitch * randf_range(0.96, 1.04)
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
 ## Starts/stops a looping sound. A loop with `pos` is positional (e.g. the generator).
 func set_loop(sound: String, on: bool, pos = null, volume_db := 0.0, pitch := 1.0) -> void:
 	if not on:

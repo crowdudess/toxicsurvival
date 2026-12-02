@@ -182,6 +182,28 @@ func _run() -> void:
 	game.door_hp = 100.0
 	game.game_minutes = 9.0 * 60.0 + 50.0
 
+	# 25-26. Guns: the police station, and a shotgun blast (tracers show the pellet spread)
+	game.game_minutes = 11.0 * 60.0
+	_teleport(Vector3(0.0, 0.1, 29.5))
+	main.player.rotation.y = PI
+	await _shot("25_police_station")
+	_teleport(Vector3(-60.0, 0.1, 25.0))
+	game.inventory.append(game.make_item("shotgun"))
+	game.equip("shotgun")
+	game.mags["shotgun"] = 6
+	var g = main.ghouls[0]
+	g.dead = false
+	g.hp = 999.0
+	g.global_position = Vector3(-60.0, 0.1, 30.0)
+	await _wait(20)
+	main._aim_override = Vector3(0, 0, 1)
+	main.player.attack_cd = 0.0
+	main._attack()
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(out_dir.path_join("26_shotgun_blast.png"))
+	main._aim_override = null
+	g.hp = 70.0
+
 	# 10. Back below: decon chamber with a dirty haul
 	main._enter_zone("bunker", o + Vector3(-7.4, 0.1, 0.8))
 	game.player_dirty = true

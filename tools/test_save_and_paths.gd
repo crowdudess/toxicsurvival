@@ -41,7 +41,7 @@ func _run() -> void:
 	# ---------- change the world, then save
 	game.game_minutes = 3000.0
 	game.dose = 42.0
-	game.pistol_mag = 3
+	game.mags["pistol"] = 3
 	main._enter_zone("surface", Vector3(6, 0.1, 12))
 	var c0 = main.builder.loot_containers[0]
 	var c0_before: int = c0.items.size()
@@ -70,7 +70,7 @@ func _run() -> void:
 	main = current_scene
 	_check(game.world_seed == seed, "world seed restored")
 	_check(absf(game.game_minutes - 3000.0) < 5.0, "clock restored")
-	_check(absf(game.dose - 42.0) < 0.01 and game.pistol_mag == 3, "player stats restored")
+	_check(absf(game.dose - 42.0) < 0.01 and game.mag("pistol") == 3, "player stats restored")
 	_check(game.zone == "surface", "zone restored")
 	_check(main.player.global_position.distance_to(Vector3(6, 0.1, 12)) < 0.5, "player position restored")
 	_check(main.builder.loot_containers[0].items.size() == c0_before - taken, "container contents restored")
