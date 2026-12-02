@@ -336,6 +336,7 @@ func _shoot(dist: float) -> void:
 	main._noise(global_position, 35.0)
 	if _rng.randf() < chance:
 		Game.damage(_rng.randf_range(9.0, 16.0), "Shot by a raider.")
+		Game.gunshot_wound()
 		Sfx.play("hit", null, -3.0, 0.2)
 		if Game.mask_filter > 0.0 and _rng.randf() < 0.15:
 			Game.mask_filter = maxf(Game.mask_filter - 0.25, 0.0)

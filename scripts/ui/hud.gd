@@ -11,6 +11,7 @@ const MachinePanel = preload("res://scripts/ui/machine_panel.gd")
 const TradePanel = preload("res://scripts/ui/trade_panel.gd")
 const MapPanel = preload("res://scripts/ui/map_panel.gd")
 const CraftPanel = preload("res://scripts/ui/craft_panel.gd")
+const HealthPanel = preload("res://scripts/ui/health_panel.gd")
 const UI = preload("res://scripts/ui/ui_util.gd")
 const LOG_LINES := 6
 
@@ -21,6 +22,10 @@ var machine: MachinePanel
 var trade: TradePanel
 var map: MapPanel
 var craft: CraftPanel
+var health: HealthPanel
+var _bleed_chip: PanelContainer
+var _infect_chip: PanelContainer
+var _fracture_chip: PanelContainer
 var _wind_chip: PanelContainer
 
 # Status card
@@ -103,6 +108,9 @@ func _ready() -> void:
 	craft = CraftPanel.new()
 	craft.main = main
 	root.add_child(craft)
+	health = HealthPanel.new()
+	health.main = main
+	root.add_child(health)
 	_build_board(root)
 	_build_death(root)
 	_build_title(root)
@@ -232,6 +240,14 @@ func _build_vitals(root: Control) -> void:
 	_dirty_chip = UI.chip("CONTAMINATED — DECON", UI.YELLOW)
 	chips.add_child(_enc_chip)
 	chips.add_child(_dirty_chip)
+	var inj := HBoxContainer.new()
+	inj.add_theme_constant_override("separation", 6)
+	v.add_child(inj)
+	_bleed_chip = UI.chip("BLEEDING", UI.RED)
+	_infect_chip = UI.chip("INFECTED", Color(0.75, 0.40, 0.90))
+	_fracture_chip = UI.chip("FRACTURE", Color(0.95, 0.55, 0.20))
+	for c in [_bleed_chip, _infect_chip, _fracture_chip]:
+		inj.add_child(c)
 
 
 func _build_prompt(root: Control) -> void:
@@ -387,6 +403,18 @@ func open_trade(t) -> void:
 func toggle_map() -> void:
 	map.toggle()
 
+func toggle_health() -> void:
+	inventory.close()
+	machine.close()
+	craft.close()
+	health.toggle()
+
+func open_health() -> void:
+	inventory.close()
+	machine.close()
+	craft.close()
+	health.open()
+
 func toggle_craft() -> void:
 	inventory.close()
 	machine.close()
@@ -402,6 +430,7 @@ func close_all() -> void:
 	machine.close()
 	trade.close()
 	craft.close()
+	health.visible = false
 	map.visible = false
 	decon.visible = false
 	_board.visible = false
@@ -468,6 +497,11 @@ func _process(_delta: float) -> void:
 	UI.set_bar_color(_load_bar, enc_col)
 	UI.set_chip(_enc_chip, enc.to_upper(), enc_col)
 	_dirty_chip.visible = Game.player_dirty
+	_bleed_chip.visible = Game.bleeding()
+	var inf := Game.worst_infection()
+	_infect_chip.visible = inf > 0.1
+	UI.set_chip(_infect_chip, "FEVER" if inf > 0.5 else "INFECTED", Color(0.75, 0.40, 0.90))
+	_fracture_chip.visible = Game.has_fracture("_leg") or Game.has_fracture("_arm")
 	_torch_row.visible = Game.has_flashlight()
 	_torch_bar.value = Game.flashlight_charge * 100.0
 	UI.set_bar_color(_torch_bar, Color(0.95, 0.90, 0.60) if Game.flashlight_lit() else Color(0.45, 0.44, 0.35))
@@ -485,7 +519,7 @@ func _process(_delta: float) -> void:
 		_busy_bar.visible = true
 		_busy_bar.value = (1.0 - p.busy_left / p.busy_total) * 100.0
 		_prompt_text.text = p.busy_label + "..."
-	elif inventory.visible or decon.visible or _board.visible or machine.visible or trade.visible or map.visible or craft.visible:
+	elif inventory.visible or decon.visible or _board.visible or machine.visible or trade.visible or map.visible or craft.visible or health.visible:
 		_prompt_panel.visible = false
 	elif main.nearest and not p.scripted:
 		_prompt_panel.visible = true

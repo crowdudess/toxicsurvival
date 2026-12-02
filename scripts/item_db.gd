@@ -37,6 +37,11 @@ const ITEMS := {
 	"large_backpack":   {"name": "Large backpack",         "weight": 1.2, "porous": true,  "kind": "gear", "value": 30},
 	"radio":         {"name": "Radio receiver",       "weight": 0.6,  "porous": false, "kind": "tool", "value": 30},
 	"circuit_board": {"name": "Circuit board",        "weight": 0.3,  "porous": false, "kind": "part", "value": 25},
+	"disinfectant":  {"name": "Disinfectant",         "weight": 0.3,  "porous": false, "kind": "medsupply", "value": 12},
+	"suture_kit":    {"name": "Suture kit",           "weight": 0.1,  "porous": false, "kind": "medsupply", "value": 18},
+	"forceps":       {"name": "Forceps",              "weight": 0.1,  "porous": false, "kind": "medsupply", "value": 20},
+	"antibiotics":   {"name": "Antibiotics",          "weight": 0.05, "porous": false, "kind": "medsupply", "value": 55},
+	"splint":        {"name": "Splint",               "weight": 0.5,  "porous": true,  "kind": "medsupply", "value": 8},
 	"bandage":       {"name": "Bandage",              "weight": 0.1,  "porous": true,  "kind": "med", "value": 6},
 	"scrap":         {"name": "Scrap metal",          "weight": 2.0,  "porous": false, "kind": "material", "value": 4},
 	"cloth":         {"name": "Cloth",                "weight": 0.4,  "porous": true,  "kind": "material", "value": 2},
@@ -53,16 +58,16 @@ const ITEMS := {
 
 ## [item_id, weight] pairs per building type.
 const LOOT_TABLES := {
-	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1], ["improvised_filter", 2], ["battery", 2], ["pump_seal", 1], ["charcoal", 2], ["manual_medicine", 1]],
+	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1], ["improvised_filter", 2], ["battery", 2], ["pump_seal", 1], ["charcoal", 2], ["manual_medicine", 1], ["disinfectant", 1]],
 	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["improvised_filter", 1], ["ammo_box", 1], ["battery", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1], ["rubber", 3], ["manual_mechanics", 1]],
-	"clinic":     [["bandage", 4], ["mask_filter", 3], ["military_filter", 1], ["air_cartridge", 1], ["water_bottle", 2], ["battery", 1], ["membrane", 1], ["manual_medicine", 1]],
+	"clinic":     [["bandage", 4], ["mask_filter", 3], ["military_filter", 1], ["air_cartridge", 1], ["water_bottle", 2], ["battery", 1], ["membrane", 1], ["manual_medicine", 1], ["disinfectant", 3], ["suture_kit", 2], ["antibiotics", 1], ["forceps", 1], ["splint", 1]],
 	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1], ["military_filter", 1], ["battery", 1], ["bearing", 2], ["fan_motor", 1], ["pump_seal", 2], ["membrane", 1], ["battery_cell", 1], ["rubber", 2], ["manual_electrics", 1], ["manual_mechanics", 1]],
-	"ranger":     [["mask_filter", 2], ["military_filter", 1], ["battery", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["radio", 1], ["ammo_box", 1], ["charcoal", 3], ["manual_medicine", 1]],
+	"ranger":     [["mask_filter", 2], ["military_filter", 1], ["battery", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["radio", 1], ["ammo_box", 1], ["charcoal", 3], ["manual_medicine", 1], ["disinfectant", 1], ["suture_kit", 1], ["antibiotics", 1]],
 	"gas_station": [["fuel_can", 5], ["water_bottle", 3], ["ration", 2], ["battery", 2], ["fuel_filter", 2], ["spark_plug", 2], ["rubber", 3]],
 	"barn":       [["scrap", 4], ["fan_belt", 2], ["bearing", 1], ["fuel_can", 2], ["cloth", 3], ["water_jug", 1], ["charcoal", 3], ["rubber", 2]],
 	"raider_camp": [["ammo_box", 4], ["fuel_can", 2], ["mask_filter", 2], ["military_filter", 1], ["bandage", 2], ["ration", 3], ["spark_plug", 1], ["bearing", 1], ["battery", 2], ["gunpowder", 3], ["manual_reloading", 1]],
 	"raider":     [["gunpowder", 1], ["ammo_box", 4], ["ration", 2], ["bandage", 2], ["mask_filter", 1], ["battery", 1], ["scrap", 1]],
-	"trader":     [["mask_filter", 4], ["military_filter", 1], ["improvised_filter", 2], ["battery", 3], ["ammo_box", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["spark_plug", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1], ["pump_seal", 1], ["membrane", 1], ["air_cartridge", 1], ["fuel_can", 1], ["radio", 1]],
+	"trader":     [["mask_filter", 4], ["military_filter", 1], ["improvised_filter", 2], ["battery", 3], ["ammo_box", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["spark_plug", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1], ["pump_seal", 1], ["membrane", 1], ["air_cartridge", 1], ["fuel_can", 1], ["radio", 1], ["disinfectant", 2], ["suture_kit", 1], ["antibiotics", 1]],
 	"ghoul":      [["cloth", 3], ["ration", 1], ["improvised_filter", 1], ["ammo_box", 1], ["bandage", 1], ["battery", 1]],
 }
 

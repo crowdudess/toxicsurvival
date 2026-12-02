@@ -84,6 +84,7 @@ func _physics_process(delta: float) -> void:
 	is_moving = dir != Vector3.ZERO
 	is_sprinting = is_moving and Input.is_action_pressed("sprint") and (enc == "Light" or enc == "Loaded")
 	var speed := SPRINT_SPEED if is_sprinting else WALK_SPEED
+	speed *= Game.move_factor()                      # broken or wounded legs
 	match enc:
 		"Loaded":
 			speed *= 0.92

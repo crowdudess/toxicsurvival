@@ -60,8 +60,24 @@ const SAVED_VARS := [
 	"parts", "battery", "breakers", "gen_enabled", "missed_alerts",
 	"wind_angle", "wind_strength", "raid_heat", "raid_pending", "door_hp", "raids_seen",
 	"camp_found", "trader_heard_at", "skills", "manuals_read", "door_max_hp",
+	"injuries", "antibiotics_left", "next_wound_id",
 ]
-const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine"]
+const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine", "med_cabinet"]
+
+# --- Injuries (Project Zomboid-style, per body part)
+const BODY_PARTS := ["head", "torso", "left_arm", "right_arm", "left_leg", "right_leg"]
+const PART_NAMES := {"head": "Head", "torso": "Torso", "left_arm": "Left arm", "right_arm": "Right arm", "left_leg": "Left leg", "right_leg": "Right leg"}
+## bleed: HP per game hour untreated · infect: infection per hour when untreated and unclean
+## heal: game hours to heal once treated · suture: can be stitched
+const WOUNDS := {
+	"scratch":    {"name": "Scratch",        "bleed": 2.0,  "infect": 0.004, "heal": 12.0},
+	"laceration": {"name": "Laceration",     "bleed": 10.0, "infect": 0.012, "heal": 36.0, "suture": true},
+	"deep":       {"name": "Deep wound",     "bleed": 28.0, "infect": 0.02,  "heal": 72.0, "suture": true},
+	"bite":       {"name": "Bite",           "bleed": 12.0, "infect": 0.06,  "heal": 60.0, "suture": true},
+	"gunshot":    {"name": "Gunshot wound",  "bleed": 24.0, "infect": 0.03,  "heal": 72.0, "suture": true},
+	"fracture":   {"name": "Fracture",       "bleed": 0.0,  "infect": 0.0,   "heal": 168.0},
+}
+const BANDAGE_DIRTY_HOURS := 24.0
 
 var game_minutes: float
 var zone: String
@@ -112,6 +128,11 @@ var raid_heat: float                # 0..RAID_THRESHOLD
 var raid_pending: bool              # a raid party has been sent; main.gd spawns it
 var door_hp: float                  # blast door; 0 = forced open
 var raids_seen: int
+var injuries: Array                 # wounds: {id, part, type, bandaged, bandage_age, disinfected, sutured, bullet, splinted, infection, heal}
+var antibiotics_left: float         # game hours of antibiotic cover remaining
+var next_wound_id: int
+var med_cabinet: Array
+var resting_in_bay := false         # set while sleeping on the medical-bay cot
 var skills: Dictionary              # skill id -> xp
 var manuals_read: Array             # manual item ids you've read
 var door_max_hp: float              # raised by crafted plating
@@ -160,6 +181,11 @@ func reset() -> void:
 	door_hp = DOOR_MAX_HP
 	door_max_hp = DOOR_MAX_HP
 	skills = {"mechanics": 0.0, "electrics": 0.0, "medicine": 0.0}
+	injuries = []
+	antibiotics_left = 0.0
+	next_wound_id = 1
+	med_cabinet = [make_item("bandage"), make_item("bandage"), make_item("disinfectant"), make_item("disinfectant"),
+		make_item("suture_kit"), make_item("forceps"), make_item("splint")]
 	manuals_read = []
 	raids_seen = 0
 	camp_found = false
@@ -355,7 +381,12 @@ func advance(delta: float) -> void:
 	game_minutes += hours * 60.0
 	_simulate(hours)
 
-func sleep(hours: float) -> void:
+func sleep(hours: float, in_bay := false) -> void:
+	resting_in_bay = in_bay
+	_sleep(hours)
+	resting_in_bay = false
+
+func _sleep(hours: float) -> void:
 	if co2 > 60.0:
 		say("The air is too stale to sleep. Fix the air filtration first.")
 		return
@@ -423,10 +454,11 @@ func _simulate(h: float) -> void:
 	if dose > 1000.0:
 		dmg += (dose - 1000.0) / 250.0 * h
 		_hurt_reason = "Acute radiation sickness."
+	dmg += _simulate_injuries(h)
 	if dmg > 0.0:
 		health -= dmg
 	elif hunger > 30.0 and thirst > 30.0:
-		health = minf(health + 1.0 * h, max_health())
+		health = minf(health + 1.0 * h * (3.0 if resting_in_bay else 1.0), max_health())
 	health = minf(health, max_health())
 	_check_death()
 
@@ -481,9 +513,12 @@ func consume_item(item: Dictionary) -> void:
 			thirst = minf(thirst + 35.0, 100.0)
 			say("You drink.")
 		"med":
-			var heal := 20.0 + 4.0 * skill_level("medicine")
+			if id_of(item) == "bandage" and _worst_unbandaged() != null:
+				treat("bandage", int(_worst_unbandaged()["id"]))
+				return
+			var heal := 10.0 + 4.0 * skill_level("medicine")
 			health = minf(health + heal, max_health())
-			say("Wound dressed. +%d health." % int(heal))
+			say("First aid for the bruises. +%d health." % int(heal))
 			add_xp("medicine", 5.0)
 		_:
 			return
@@ -515,13 +550,254 @@ func reload_pistol() -> void:
 	say("Reloaded. 8 rounds.")
 	inventory_changed.emit()
 
-func use_bandage() -> void:
-	if take_from(inventory, "bandage").is_empty():
-		say("No bandages.")
-		return
-	health = minf(health + 20.0, max_health())
-	say("Wound dressed. +20 health.")
+func id_of(item: Dictionary) -> String:
+	return String(item["id"])
+
+
+# ---------------------------------------------------------------- injuries (GDD §6.1 "Body")
+
+func add_injury(type: String, part := "") -> void:
+	if part == "":
+		var roll := randf()
+		part = "head" if roll < 0.08 else ("torso" if roll < 0.33 else ["left_arm", "right_arm", "left_leg", "right_leg"][randi() % 4])
+	if type == "fracture":
+		for w in injuries:
+			if w["part"] == part and w["type"] == "fracture":
+				return                                  # already broken
+	injuries.append({"id": next_wound_id, "part": part, "type": type, "bandaged": false, "bandage_age": 0.0,
+		"disinfected": false, "sutured": false, "bullet": false, "splinted": false, "infection": 0.0, "heal": 0.0})
+	next_wound_id += 1
+	say("%s: %s!" % [PART_NAMES[part], String(WOUNDS[type]["name"]).to_lower()])
 	inventory_changed.emit()
+
+## A ghoul's claws or teeth: mostly scratches, sometimes worse. Bites carry radiation.
+func ghoul_wound() -> void:
+	var r := randf()
+	if r < 0.45:
+		add_injury("scratch")
+	elif r < 0.75:
+		add_injury("laceration")
+	elif r < 0.9:
+		add_injury("bite")
+		dose += 5.0
+	else:
+		add_injury("deep")
+
+## A raider's bullet: a graze or a real gunshot wound, often with the bullet still in.
+func gunshot_wound() -> void:
+	if randf() < 0.3:
+		add_injury("laceration")
+		return
+	add_injury("gunshot")
+	var w: Dictionary = injuries[injuries.size() - 1]
+	w["bullet"] = randf() < 0.6
+	var limb: bool = String(w["part"]).ends_with("_leg") or String(w["part"]).ends_with("_arm")
+	if limb and randf() < 0.08:
+		add_injury("fracture", w["part"])
+
+func wound_bleed(w: Dictionary) -> float:
+	var b := float(WOUNDS[w["type"]]["bleed"])
+	if bool(w["sutured"]):
+		b *= 0.05
+	elif bool(w["bandaged"]):
+		b *= 0.15
+	return b
+
+func bleeding() -> bool:
+	for w in injuries:
+		if wound_bleed(w) >= 1.0:
+			return true
+	return false
+
+func worst_infection() -> float:
+	var m := 0.0
+	for w in injuries:
+		m = maxf(m, float(w["infection"]))
+	return m
+
+func has_fracture(limb: String) -> bool:
+	for w in injuries:
+		if w["type"] == "fracture" and String(w["part"]).ends_with(limb):
+			return true
+	return false
+
+## Movement multiplier from leg injuries.
+func move_factor() -> float:
+	var f := 1.0
+	for w in injuries:
+		if String(w["part"]).ends_with("_leg"):
+			if w["type"] == "fracture":
+				f = minf(f, 0.75 if bool(w["splinted"]) else 0.5)
+			elif w["type"] == "deep" or w["type"] == "gunshot":
+				f = minf(f, 0.85)
+	return f
+
+## Melee damage multiplier from arm injuries.
+func arm_factor() -> float:
+	return 0.6 if has_fracture("_arm") else 1.0
+
+func _worst_unbandaged() -> Variant:
+	var best = null
+	for w in injuries:
+		if not bool(w["bandaged"]) and not bool(w["sutured"]) and w["type"] != "fracture":
+			if best == null or wound_bleed(w) > wound_bleed(best):
+				best = w
+	return best
+
+func wound(id: int) -> Variant:
+	for w in injuries:
+		if int(w["id"]) == id:
+			return w
+	return null
+
+## Returns damage per game hour from all wounds; advances bleeding, infection and healing.
+func _simulate_injuries(h: float) -> float:
+	var dmg := 0.0
+	var healed: Array = []
+	var med := skill_level("medicine")
+	if antibiotics_left > 0.0:
+		antibiotics_left = maxf(antibiotics_left - h, 0.0)
+	for w in injuries:
+		var def: Dictionary = WOUNDS[w["type"]]
+		var bl := wound_bleed(w)
+		if bl > 0.0:
+			dmg += bl * h
+			_hurt_reason = "Bled out."
+		# Bandages get dirty
+		if bool(w["bandaged"]):
+			w["bandage_age"] = float(w["bandage_age"]) + h
+		# Stitched wounds are closed; otherwise a missing or day-old bandage counts as dirty
+		var dirty: bool = not bool(w["sutured"]) and (not bool(w["bandaged"]) or float(w["bandage_age"]) > BANDAGE_DIRTY_HOURS)
+		# Infection: unclean wounds catch it; once present it grows unless treated
+		var risk := float(def["infect"]) * h
+		if bool(w["disinfected"]):
+			risk *= 0.3
+		if dirty:
+			risk *= 2.0
+		if player_dirty:
+			risk *= 1.5
+		if bool(w["bullet"]):
+			risk += 0.03 * h
+		var inf := float(w["infection"])
+		if inf > 0.0 or randf() < risk:
+			inf = maxf(inf, 0.02)
+			if dirty:
+				inf += 0.03 * h
+			elif inf < 0.3:
+				inf -= 0.01 * h                 # a clean wound fights off a mild infection
+			else:
+				inf += 0.012 * h                # past 30 % it needs antibiotics
+		if antibiotics_left > 0.0:
+			inf -= 0.08 * h
+		w["infection"] = clampf(inf, 0.0, 1.0)
+		# Healing needs the wound treated, clean enough, the bullet out and a splint on fractures
+		var treated: bool = bool(w["bandaged"]) or bool(w["sutured"]) or w["type"] == "fracture"
+		if w["type"] == "fracture" and not bool(w["splinted"]):
+			treated = false
+		if treated and float(w["infection"]) < 0.4 and not bool(w["bullet"]):
+			var rate := h / float(def["heal"]) * (1.0 + 0.15 * med)
+			if bool(w["sutured"]):
+				rate *= 2.0
+			if resting_in_bay:
+				rate *= 2.0
+			w["heal"] = float(w["heal"]) + rate
+			if float(w["heal"]) >= 1.0:
+				healed.append(w)
+	for w in healed:
+		injuries.erase(w)
+		say("Your %s has healed (%s)." % [String(PART_NAMES[w["part"]]).to_lower(), String(WOUNDS[w["type"]]["name"]).to_lower()])
+	# Infection: fever, then sepsis
+	var worst := worst_infection()
+	if worst > 0.5:
+		dmg += (2.0 if worst < 1.0 else 8.0) * h
+		_hurt_reason = "Died of infection."
+	_warn("fever", worst > 0.5, "You're running a fever. An infection is spreading — you need antibiotics.")
+	_warn("sepsis", worst >= 1.0, "Sepsis. Without antibiotics this will kill you.")
+	if not healed.is_empty():
+		inventory_changed.emit()
+	return dmg
+
+func in_med_bay() -> bool:
+	return med_bay_check.is_valid() and bool(med_bay_check.call())
+
+var med_bay_check: Callable           # set by main.gd: are you at the medical-bay cot?
+
+## What a treatment needs, or "" if you can do it now.
+func treat_blocker(kind: String, w) -> String:
+	var bay := in_med_bay()
+	match kind:
+		"bandage":
+			if count_in(inventory, "bandage") == 0:
+				return "no bandages"
+		"disinfect":
+			if count_in(inventory, "disinfectant") == 0:
+				return "no disinfectant"
+		"suture":
+			if count_in(inventory, "suture_kit") == 0:
+				return "no suture kit"
+			if not bay and skill_level("medicine") < 1:
+				return "needs Medicine 1 or the medical bay"
+		"bullet":
+			if count_in(inventory, "forceps") == 0:
+				return "no forceps"
+			if not bay and skill_level("medicine") < 2:
+				return "needs Medicine 2 or the medical bay"
+		"splint":
+			if count_in(inventory, "splint") == 0:
+				return "no splint"
+		"antibiotics":
+			if count_in(inventory, "antibiotics") == 0:
+				return "no antibiotics"
+	return ""
+
+func treat_time(kind: String) -> float:
+	var t: float = {"bandage": 3.0, "disinfect": 2.0, "suture": 8.0, "bullet": 10.0, "splint": 6.0, "antibiotics": 1.0}[kind]
+	return t * (1.0 - 0.1 * skill_level("medicine"))
+
+func treat(kind: String, wound_id: int) -> void:
+	var w: Variant = wound(wound_id)
+	if kind != "antibiotics" and w == null:
+		return
+	var why := treat_blocker(kind, w)
+	if why != "":
+		say("Can't: %s." % why)
+		return
+	match kind:
+		"bandage":
+			take_from(inventory, "bandage")
+			w["bandaged"] = true
+			w["bandage_age"] = 0.0
+			say("%s bandaged." % PART_NAMES[w["part"]])
+		"disinfect":
+			take_from(inventory, "disinfectant")
+			w["disinfected"] = true
+			w["infection"] = maxf(float(w["infection"]) - 0.25, 0.0)
+			say("Disinfected. It stings.")
+		"suture":
+			take_from(inventory, "suture_kit")
+			w["sutured"] = true
+			say("Stitched shut.")
+		"bullet":
+			w["bullet"] = false
+			health -= 4.0
+			say("You dig the bullet out. Painful, but it can heal now.")
+		"splint":
+			take_from(inventory, "splint")
+			w["splinted"] = true
+			say("%s splinted." % PART_NAMES[w["part"]])
+		"antibiotics":
+			take_from(inventory, "antibiotics")
+			antibiotics_left = 24.0
+			say("Antibiotics: a day's course started.")
+	add_xp("medicine", 8.0 if kind in ["suture", "bullet"] else 4.0)
+	inventory_changed.emit()
+
+func use_bandage() -> void:
+	var w: Variant = _worst_unbandaged()
+	if w == null:
+		say("No open wounds to dress.")
+		return
+	treat("bandage", int(w["id"]))
 
 # ---------------------------------------------------------------- flashlight
 

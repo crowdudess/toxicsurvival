@@ -9,7 +9,7 @@ const DB = preload("res://scripts/item_db.gd")
 
 const CATEGORY_ORDER := ["Weapons", "Tools", "Ammo", "Medical", "Food & water", "Filters & parts", "Materials", "Books", "Other"]
 const KIND_CATEGORY := {
-	"melee": "Weapons", "gun": "Weapons", "tool": "Tools", "battery": "Tools", "ammo": "Ammo", "med": "Medical",
+	"melee": "Weapons", "gun": "Weapons", "tool": "Tools", "battery": "Tools", "ammo": "Ammo", "med": "Medical", "medsupply": "Medical",
 	"food": "Food & water", "water": "Food & water",
 	"mask_filter": "Filters & parts", "air_cartridge": "Filters & parts", "part": "Filters & parts", "fuel": "Filters & parts",
 	"material": "Materials", "comfort": "Other", "manual": "Books", "gear": "Tools",
@@ -253,6 +253,9 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 			return UI.small_button("Use", Callable(self, "_timed").bind("Dressing the wound", 3.0, Callable(Game, "consume_item").bind(item)))
 		"mask_filter":
 			return UI.small_button("Fit", Callable(main.player, "try_swap_filter").bind(item))
+		"medsupply":
+			if id == "antibiotics":
+				return UI.small_button("Take", Callable(self, "_timed").bind("Taking antibiotics", 1.0, Callable(Game, "treat").bind("antibiotics", -1)))
 		"manual":
 			if not Game.manuals_read.has(id):
 				return UI.small_button("Read", Callable(self, "_timed").bind("Reading", 6.0, Callable(Game, "read_manual").bind(item)))

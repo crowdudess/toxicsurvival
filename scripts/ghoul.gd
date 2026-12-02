@@ -312,6 +312,8 @@ func _try_attack() -> void:
 		return
 	Sfx.play("hit", null, -3.0, 0.2)
 	Game.damage(_rng.randf_range(8.0, 14.0), "Torn apart by a ghoul.")
+	if _rng.randf() < 0.55:
+		Game.ghoul_wound()
 	if Game.mask_filter > 0.0 and _rng.randf() < 0.3:
 		Game.mask_filter = maxf(Game.mask_filter - 0.2, 0.0)
 		Game.say("Claws catch your mask — the seal is damaged and the filter takes a hit.")

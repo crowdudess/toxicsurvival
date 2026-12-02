@@ -25,6 +25,8 @@ const CATEGORY_ORDER := ["Medical", "Filters", "Machine parts", "Ammo", "Gear", 
 const RECIPES := [
 	{"id": "bandage", "name": "Bandages ×2", "cat": "Medical", "inputs": {"cloth": 1},
 		"output": "bandage", "count": 2, "time": 4.0, "bench": false, "skill": "medicine", "level": 0, "xp": 6},
+	{"id": "splint", "name": "Splint", "cat": "Medical", "inputs": {"cloth": 1, "scrap": 1},
+		"output": "splint", "count": 1, "time": 5.0, "bench": false, "skill": "medicine", "level": 0, "xp": 5},
 	{"id": "improvised_filter", "name": "Improvised mask filter", "cat": "Filters", "inputs": {"cloth": 2, "charcoal": 1},
 		"output": "improvised_filter", "count": 1, "time": 6.0, "bench": false, "skill": "mechanics", "level": 0, "xp": 6},
 	{"id": "hepa_improvised", "name": "Improvised air filter (HEPA, ~40 %)", "cat": "Filters", "inputs": {"cloth": 3, "charcoal": 2},

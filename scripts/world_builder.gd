@@ -31,7 +31,8 @@ const LOW_WALL := 1.2
 
 # Bunker layout (x relative to BUNKER_ORIGIN): entry -14..-9 | decon -9..-4 | living -4..4 | machines 4..12
 const BUNKER_MIN_X := -14.0
-const BUNKER_MAX_X := 12.0
+const BUNKER_MAX_X := 18.0                          # ... | machines 4..12 | medical bay 12..18
+const MED_COT := Vector3(15.0, 0, -3.2)
 const DECON_DOOR_X := -4.0
 const ENTRY_SPAWN := Vector3(-11.3, 0.1, 0)
 
@@ -67,7 +68,8 @@ var map_zones: Array = []         # {name, rect, color} for the map panel
 var map_roads: Array = []         # Rect2 (x/z) for the map panel
 var camp_fire: OmniLight3D
 var crown_mat: StandardMaterial3D
-var workbench: Node3D   # shared by all red-forest crowns; main.gd fades it when you're inside
+var workbench: Node3D
+var med_cot: Node3D   # shared by all red-forest crowns; main.gd fades it when you're inside
 var _mats := {}
 var _blocked: Array = []          # Rect2 areas kept free of random scatter
 
@@ -272,11 +274,12 @@ func build_bunker(main: Node) -> Dictionary:
 	box(o + Vector3(-11.5, -0.19, 0), Vector3(4.7, 0.2, 9.7), Color(0.42, 0.40, 0.28), false)   # entry
 	box(o + Vector3(-6.5, -0.19, 0), Vector3(4.7, 0.2, 9.7), Color(0.62, 0.68, 0.70), false)    # decon tiles
 	box(o + Vector3(8, -0.19, 0), Vector3(7.7, 0.2, 9.7), Color(0.32, 0.35, 0.35), false)       # machine room
+	box(o + Vector3(15, -0.19, 0), Vector3(5.7, 0.2, 9.7), Color(0.58, 0.64, 0.62), false)      # medical bay tiles
 	# Outer walls: tall at the back (north/west), low at the front (south/east) — permanent cutaway
 	walls(o + Vector3(cx, 0, 0), w, 10, 2.6, C_CONCRETE, [], 1.8, 0.3, 0.0, true, null, ["north", "west"])
 	walls(o + Vector3(cx, 0, 0), w, 10, LOW_WALL, C_CONCRETE, [], 1.8, 0.3, 0.0, true, null, ["south", "east"])
 	# Interior walls (low) with doorways at z in [-1, 1]
-	for x in [-9.0, DECON_DOOR_X, 4.0]:
+	for x in [-9.0, DECON_DOOR_X, 4.0, 12.0]:
 		box(o + Vector3(x, 0, -3), Vector3(0.3, 1.4, 4), C_CONCRETE)
 		box(o + Vector3(x, 0, 3), Vector3(0.3, 1.4, 4), C_CONCRETE)
 	box(o + Vector3(-9.0, 0.0, 0), Vector3(0.6, 0.03, 2.0), C_HAZARD_YELLOW, false)
@@ -333,7 +336,15 @@ func build_bunker(main: Node) -> Dictionary:
 	# Every machine opens the inspection panel (main.open_machine -> ui/machine_panel.gd)
 	interactable(o + Vector3(8, 0, -3.8), "Generator", Callable(main, "open_machine").bind("generator"), Vector3(2.2, 1.4, 1.2), Color(0.32, 0.42, 0.30), Callable(Game, "machine_label").bind("generator"))
 	interactable(o + Vector3(8, 0, 3.9), "Air filtration", Callable(main, "open_machine").bind("air"), Vector3(1.6, 1.2, 0.9), Color(0.60, 0.62, 0.60), Callable(Game, "machine_label").bind("air"))
-	interactable(o + Vector3(11, 0, 0), "Water system", Callable(main, "open_machine").bind("water"), Vector3(1.4, 1.2, 2.4), Color(0.36, 0.50, 0.62), Callable(Game, "machine_label").bind("water"))
+	interactable(o + Vector3(10.6, 0, -2.3), "Water system", Callable(main, "open_machine").bind("water"), Vector3(1.4, 1.2, 2.0), Color(0.36, 0.50, 0.62), Callable(Game, "machine_label").bind("water"))
+
+	# --- Medical bay: cot (treat / rest), cabinet with supplies, sink, IV stand
+	med_cot = interactable(o + MED_COT, "Medical cot  [treat · rest]", Callable(main, "open_med_cot"), Vector3(1.1, 0.6, 2.2), Color(0.80, 0.82, 0.78))
+	box(o + MED_COT + Vector3(0, 0.6, -0.8), Vector3(1.0, 0.12, 0.5), Color(0.92, 0.92, 0.88), false)   # pillow
+	container(o + Vector3(17.3, 0, 2.6), "Medical cabinet", Game.med_cabinet, Vector3(0.6, 1.8, 1.4), Color(0.85, 0.86, 0.82))
+	box(o + Vector3(17.4, 1.85, 2.6), Vector3(0.05, 0.3, 0.3), Color(0.8, 0.15, 0.12), false)          # red cross
+	box(o + Vector3(13.4, 0, 4.4), Vector3(1.2, 0.9, 0.5), C_METAL)                                     # sink
+	cylinder(o + MED_COT + Vector3(0.9, 0, 0.6), 0.04, 1.8, C_METAL, false)                             # IV stand
 	interactable(o + Vector3(5.4, 0, 4.2), "Battery bank", Callable(main, "open_machine").bind("battery"), Vector3(1.8, 1.0, 0.8), Color(0.22, 0.24, 0.22), Callable(Game, "machine_label").bind("battery"))
 	interactable(o + Vector3(10.6, 0, -4.4), "Breaker panel", Callable(main, "open_machine").bind("breakers"), Vector3(1.4, 1.2, 0.4), C_METAL, Callable(Game, "label_breakers"))
 	box(o + Vector3(5.2, 0, -4.4), Vector3(1.0, 1.0, 0.6), Color(0.62, 0.22, 0.15))            # fuel drum
@@ -349,6 +360,7 @@ func build_bunker(main: Node) -> Dictionary:
 	lights.append(omni(o + Vector3(-1.5, 2.8, -1), amber, 1.6, 10.0))
 	lights.append(omni(o + Vector3(2.0, 2.8, 1.5), amber, 1.2, 9.0))
 	lights.append(omni(o + Vector3(8, 2.8, 0), amber, 1.5, 10.0))
+	lights.append(omni(o + Vector3(15, 2.8, 0), Color(0.88, 0.95, 1.0), 1.4, 8.0))
 	var emergency := omni(o + Vector3(0, 2.4, 0), Color(1.0, 0.1, 0.05), 0.0, 16.0)
 	var decon_light := omni(o + Vector3(DECON_DOOR_X - 0.6, 1.9, 0), Color(1, 0.2, 0.1), 1.5, 3.0)
 	return {"lights": lights, "emergency": emergency, "decon_door": door, "decon_light": decon_light, "shower": shower}

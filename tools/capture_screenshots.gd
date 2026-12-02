@@ -68,6 +68,24 @@ func _run() -> void:
 	await _shot("22_workbench_crafting")
 	main.hud.close_all()
 
+	# 15c. Medical bay + health panel with a few wounds
+	game.injuries.clear()
+	game.add_injury("gunshot", "left_arm")
+	game.injuries[0]["bullet"] = true
+	game.add_injury("bite", "right_leg")
+	game.injuries[1]["infection"] = 0.42
+	game.add_injury("fracture", "left_leg")
+	game.add_injury("scratch", "head")
+	game.injuries[3]["bandaged"] = true
+	for id in ["bandage", "disinfectant", "suture_kit", "forceps", "splint"]:
+		game.inventory.append(game.make_item(id))
+	_teleport(o + main.WorldBuilder.MED_COT + Vector3(1.4, 0.1, 0.5))
+	await _shot("23_medical_bay")
+	main.open_med_cot()
+	await _shot("24_health_panel")
+	main.hud.close_all()
+	game.injuries.clear()
+
 	# 4. Status board
 	main.hud.show_board()
 	await _shot("04_status_board")

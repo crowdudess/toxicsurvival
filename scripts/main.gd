@@ -129,13 +129,14 @@ func _ready() -> void:
 	hud.main = self
 	add_child(hud)
 	Game.decon_done.connect(_on_decon_done)
+	Game.med_bay_check = Callable(self, "near_med_cot")
 	_bake_navmesh()
 	_apply_post()
 	if save.is_empty():
 		_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
 		Game.say("Day 1. The radio is silent. Check the status board, then gear up.")
 		Game.say("WASD move · Shift sprint · E use · I inventory · F swap filter · L flashlight")
-		Game.say("Click attack · 1 crowbar · 2 pistol · R reload · H bandage")
+		Game.say("Click attack · 1 crowbar · 2 pistol · R reload · H health · C craft")
 		Game.say("F5 save · F9 load · [ ] brightness · F2 retro filter")
 	else:
 		_apply_world(save["world"])
@@ -550,7 +551,7 @@ func _attack() -> void:
 			var to: Vector3 = g.global_position - player.global_position
 			to.y = 0.0
 			if to.length() <= float(w["range"]) + 0.3 and dir.angle_to(to.normalized()) < deg_to_rad(55.0):
-				g.hit(float(w["damage"]) * randf_range(0.85, 1.15))
+				g.hit(float(w["damage"]) * randf_range(0.85, 1.15) * Game.arm_factor())
 		return
 
 	if Game.pistol_mag <= 0:
@@ -1044,10 +1045,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("equip_gun"):
 		Game.equip("pistol")
 	elif event.is_action_pressed("use_bandage"):
-		if Game.count_in(Game.inventory, "bandage") == 0:
-			Game.say("No bandages.")
-		else:
-			player.start_action("Dressing the wound", 3.0, Callable(Game, "use_bandage"))
+		hud.toggle_health()
 	elif event.is_action_pressed("inventory"):
 		hud.toggle_inventory()
 	elif event.is_action_pressed("swap_filter"):
@@ -1186,6 +1184,25 @@ func _finish_climb() -> void:
 
 func open_decon() -> void:
 	hud.open_decon()
+
+
+func open_med_cot() -> void:
+	hud.open_health()
+
+
+func near_med_cot() -> bool:
+	return Game.zone == "bunker" and builder.med_cot != null \
+		and builder.med_cot.global_position.distance_to(player.global_position) < 3.0
+
+
+func rest_on_cot() -> void:
+	player.start_action("Lying down on the cot", 1.5, Callable(self, "_do_rest"))
+
+
+func _do_rest() -> void:
+	Game.bunker_tick(0.0, true)
+	Game.sleep(4.0, true)
+	save_game(true)
 
 
 func open_workbench() -> void:

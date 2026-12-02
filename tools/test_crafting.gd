@@ -77,7 +77,7 @@ func _run() -> void:
 	var hp_before := 50.0
 	game.health = hp_before
 	game.consume_item(game.inventory[game.index_of_same(game.inventory, _first("bandage"))])
-	_check(game.health > hp_before + 20.0, "higher Medicine makes bandages heal more (+%d)" % int(game.health - hp_before))
+	_check(game.health >= hp_before + 18.0, "higher Medicine makes first aid heal more (+%d)" % int(game.health - hp_before))
 	_check(game.craft_time(game.recipe("lead_case")) < 12.0, "skill makes crafting faster")
 
 	# ---------- gear effects

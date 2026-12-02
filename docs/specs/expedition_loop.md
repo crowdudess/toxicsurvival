@@ -193,6 +193,29 @@ Project Zomboid–style vision, everywhere (surface and bunker):
 
 **Manuals** (loot): reading one (6 s) unlocks its recipes and gives skill XP. Machinist's handbook (garages, industrial), Electrician's guide (industrial), Field medicine guide (houses, clinic, ranger station), Reloading manual (raider camp). Charcoal: houses, ranger station, barn. Rubber: garages, gas station, barn, industrial. Gunpowder: raider camp and raiders.
 
-## 15. Phase 0 kill test
+## 15. Injuries and the medical bay (GDD §6.1 "Body")
+
+Wounds sit on a body part (head 8 %, torso 25 %, each limb ~17 %) and are listed in the **health panel (H)**.
+
+| Wound | Bleed (HP / game h, untreated) | Infection risk / h | Heals in (treated) | Notes |
+|---|---|---|---|---|
+| Scratch | 2 | 0.4 % | 12 h | most ghoul hits |
+| Laceration | 10 | 1.2 % | 36 h | can be stitched |
+| Deep wound | 28 | 2 % | 72 h | can be stitched; slows you on a leg |
+| Bite | 12 | 6 % | 60 h | ghouls; +5 mSv |
+| Gunshot | 24 | 3 % (+3 % with the bullet in) | 72 h | 60 % keep the bullet; won't heal until it's out |
+| Fracture | — | — | 168 h | needs a splint to heal; leg ×0.5 speed (×0.75 splinted), arm ×0.6 melee |
+
+**Sources:** a ghoul hit wounds you 55 % of the time (45 % scratch, 30 % laceration, 15 % bite, 10 % deep). A raider hit is a graze (30 %) or a gunshot wound, sometimes with a fracture.
+
+**Treatment** (timed; Medicine level −10 % each): bandage cuts bleeding to 15 % (dirty after 24 h → change it); stitches (suture kit) cut it to 5 % and double healing speed; disinfectant −25 % infection and ×0.3 future risk; forceps (kept) remove a bullet (−4 HP); splint for fractures; antibiotics: 24 h course, −8 % infection per hour. Stitching in the field needs Medicine 1, bullet removal Medicine 2. **In the medical bay neither needs skill.** A splint can be crafted anywhere (cloth + scrap).
+
+**Infection:** unclean wounds (no or dirty bandage, fallout grime ×1.5) catch it and it grows; a clean wound fights off a mild infection below 30 %. Above 50 %: fever (−2 HP/h). At 100 %: sepsis (−8 HP/h). Wounds don't heal above 40 % infection.
+
+**Healing:** treated wounds heal over the times above, +15 % per Medicine level; **resting on the medical-bay cot (4 h) doubles healing and triples natural health regeneration.** Bleeding, infection and fracture show as HUD tags.
+
+**Medical bay:** a new room east of the machine room. It has the cot (E: health panel + rest), a medical cabinet (2 bandages, 2 disinfectant, a suture kit, forceps, a splint), a sink and an IV stand. Supplies: the clinic (disinfectant, sutures, antibiotics, forceps, splints), ranger station, houses, the trader.
+
+## 16. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.
