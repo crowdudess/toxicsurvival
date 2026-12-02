@@ -192,7 +192,7 @@ func _part_row(pid: String) -> void:
 	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hb.add_child(pct)
 
-	var btn := UI.small_button("REPLACE", Callable(self, "_timed").bind("Replacing the %s" % String(pdef["name"]).to_lower(), 4.0, Callable(Game, "replace_part").bind(machine, pid)), 96)
+	var btn := UI.small_button("REPLACE", Callable(self, "_replace").bind(pid), 96)
 	btn.custom_minimum_size.y = 34
 	hb.add_child(btn)
 	_rows[pid] = {"bar": bar, "pct": pct, "eta": eta, "need": need, "btn": btn}
@@ -312,12 +312,21 @@ func _refresh() -> void:
 		else:
 			(r["eta"] as Label).text = "~%.0f h of running left" % (c / wear)
 		var item_id: String = pdef["item"]
-		var have := Game.count_in(Game.inventory, item_id)
-		(r["need"] as Label).text = "spare: %s  ×%d" % [String(DB.ITEMS[item_id]["name"]).to_lower(), have]
-		(r["need"] as Label).add_theme_color_override("font_color", UI.GREEN if have > 0 else UI.DIM)
+		var sp: Array = Game.spares_for(machine, pid)
+		var have: int = sp[0] + sp[1]
+		var txt := "spare: %s  ×%d" % [String(DB.ITEMS[item_id]["name"]).to_lower(), sp[0]]
+		if pdef.has("alt"):
+			txt += "  ·  improvised ×%d" % sp[1]
+		(r["need"] as Label).text = txt
+		(r["need"] as Label).add_theme_color_override("font_color", UI.GREEN if sp[0] > 0 else (UI.YELLOW if sp[1] > 0 else UI.DIM))
 		var btn: Button = r["btn"]
 		btn.disabled = have == 0 or c >= 99.5
-		btn.text = "REPLACE"
+		btn.text = "REPLACE" if sp[0] > 0 or sp[1] == 0 else "FIT IMPROV."
+
+
+func _replace(pid: String) -> void:
+	var pname := String(MDB.MACHINES[machine]["parts"][pid]["name"]).to_lower()
+	main.player.start_action("Replacing the %s" % pname, Game.repair_time(machine), Callable(Game, "replace_part").bind(machine, pid))
 
 
 func _timed(label: String, seconds: float, done: Callable) -> void:

@@ -11,12 +11,15 @@ signal decon_done
 
 const DB = preload("res://scripts/item_db.gd")
 const MDB = preload("res://scripts/machine_db.gd")
+const CDB = preload("res://scripts/crafting_db.gd")
 
 # --- Time
 const TIME_SCALE := 24.0            # game seconds per real second: 1 game day = 1 real hour
 
 # --- Expedition / exposure
-const CARRY_CAPACITY := 20.0        # kg (body + starter backpack)
+const CARRY_CAPACITY := 20.0        # kg (body + starter backpack); see carry_capacity()
+const BACKPACK_BONUS := 8.0         # a crafted large backpack
+const LEAD_CASE_SLOTS := 4          # the most valuable carried items it shields from fallout
 const FILTER_LIFE_SEC := 600.0      # real seconds a standard filter lasts at dust 1.0 while walking
 const OUTDOOR_DUST := 0.5           # open-air baseline (≈ 20 min per standard filter walking)
 const INDOOR_DUST_FACTOR := 0.4     # inside a building the air is calmer...
@@ -56,7 +59,7 @@ const SAVED_VARS := [
 	"fuel", "co2", "water", "food_stock", "bunker_contam", "world_seed",
 	"parts", "battery", "breakers", "gen_enabled", "missed_alerts",
 	"wind_angle", "wind_strength", "raid_heat", "raid_pending", "door_hp", "raids_seen",
-	"camp_found", "trader_heard_at",
+	"camp_found", "trader_heard_at", "skills", "manuals_read", "door_max_hp",
 ]
 const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine"]
 
@@ -109,6 +112,9 @@ var raid_heat: float                # 0..RAID_THRESHOLD
 var raid_pending: bool              # a raid party has been sent; main.gd spawns it
 var door_hp: float                  # blast door; 0 = forced open
 var raids_seen: int
+var skills: Dictionary              # skill id -> xp
+var manuals_read: Array             # manual item ids you've read
+var door_max_hp: float              # raised by crafted plating
 var camp_found: bool                # the raider camp shows on the map once you've seen it
 var trader_heard_at: String         # last stop the trader announced on the radio
 
@@ -152,6 +158,9 @@ func reset() -> void:
 	raid_heat = 0.0
 	raid_pending = false
 	door_hp = DOOR_MAX_HP
+	door_max_hp = DOOR_MAX_HP
+	skills = {"mechanics": 0.0, "electrics": 0.0, "medicine": 0.0}
+	manuals_read = []
 	raids_seen = 0
 	camp_found = false
 	trader_heard_at = ""
@@ -198,6 +207,7 @@ func _setup_input() -> void:
 		"flashlight": [KEY_L],
 		"map": [KEY_M],
 		"toggle_fog": [KEY_F3],
+		"craft": [KEY_C],
 		"quicksave": [KEY_F5],
 		"quickload": [KEY_F9],
 		"quick_loot": [KEY_Q],
@@ -285,7 +295,7 @@ func carried_contamination() -> float:
 	return c
 
 func encumbrance() -> String:
-	var r := carried_weight() / CARRY_CAPACITY
+	var r := carried_weight() / carry_capacity()
 	if r <= 0.5:
 		return "Light"
 	if r <= 1.0:
@@ -471,8 +481,10 @@ func consume_item(item: Dictionary) -> void:
 			thirst = minf(thirst + 35.0, 100.0)
 			say("You drink.")
 		"med":
-			health = minf(health + 20.0, max_health())
-			say("Wound dressed. +20 health.")
+			var heal := 20.0 + 4.0 * skill_level("medicine")
+			health = minf(health + heal, max_health())
+			say("Wound dressed. +%d health." % int(heal))
+			add_xp("medicine", 5.0)
 		_:
 			return
 	if c >= CLEAN_THRESHOLD and (kind == "food" or kind == "water"):
@@ -644,7 +656,10 @@ func surface_tick(delta: float, rad: float, dust: float, exertion: float, mask_o
 
 	# Carried items pick up fallout; porous ones three times faster.
 	var pick := rad / 40.0 * delta * 0.01
+	var shielded := lead_shielded()
 	for it in inventory:
+		if shielded.has(it):
+			continue
 		var m := 3.0 if is_porous(it) else 1.0
 		it["contam"] = minf(float(it["contam"]) + pick * m, 1.0)
 
@@ -914,18 +929,138 @@ func refuel() -> void:
 	inventory_changed.emit()
 
 ## Swap a worn part for a new one from your inventory.
+## Swap a worn part. A salvaged spare goes in at 100 %; a workbench stand-in ("alt") goes in
+## at its listed condition plus 5 % per level of the machine's skill.
 func replace_part(m: String, pid: String) -> void:
 	var pdef: Dictionary = MDB.MACHINES[m]["parts"][pid]
 	if m == "generator" and gen_running:
 		say("Stop the generator before working on it.")
 		return
-	if take_from(inventory, String(pdef["item"])).is_empty():
+	var skill := String(MDB.MACHINES[m].get("skill", "mechanics"))
+	var new_cond := 100.0
+	var used := String(pdef["item"])
+	if take_from(inventory, used).is_empty():
+		used = ""
+		var alts: Dictionary = pdef.get("alt", {})
+		for alt_id in alts:
+			if not take_from(inventory, String(alt_id)).is_empty():
+				used = String(alt_id)
+				new_cond = minf(float(alts[alt_id]) + 5.0 * skill_level(skill), 95.0)
+				break
+	if used == "":
 		say("You need a %s." % String(DB.ITEMS[pdef["item"]]["name"]).to_lower())
 		return
-	parts[m][pid] = 100.0
+	parts[m][pid] = new_cond
 	Sfx.play("reload", null, -2.0)
-	say("Replaced the %s." % String(pdef["name"]).to_lower())
+	if new_cond < 100.0:
+		say("Fitted the %s — it'll do (%d %%)." % [String(DB.ITEMS[used]["name"]).to_lower(), int(new_cond)])
+	else:
+		say("Replaced the %s." % String(pdef["name"]).to_lower())
+	add_xp(skill, 10.0)
 	_simulate_power(0.0)
+	inventory_changed.emit()
+
+## Spares in your inventory for a part: [salvaged, improvised].
+func spares_for(m: String, pid: String) -> Array:
+	var pdef: Dictionary = MDB.MACHINES[m]["parts"][pid]
+	var alt_n := 0
+	for alt_id in pdef.get("alt", {}):
+		alt_n += count_in(inventory, String(alt_id))
+	return [count_in(inventory, String(pdef["item"])), alt_n]
+
+func repair_time(m: String) -> float:
+	return 4.0 * (1.0 - 0.1 * skill_level(String(MDB.MACHINES[m].get("skill", "mechanics"))))
+
+
+# ---------------------------------------------------------------- skills, manuals, crafting (GDD §11)
+
+func skill_level(s: String) -> int:
+	return CDB.level_for(float(skills.get(s, 0.0)))
+
+func add_xp(s: String, amount: float) -> void:
+	var before := skill_level(s)
+	skills[s] = float(skills.get(s, 0.0)) + amount
+	var after := skill_level(s)
+	if after > before:
+		say("%s skill is now level %d." % [String(CDB.SKILLS[s]["name"]), after])
+
+func carry_capacity() -> float:
+	return CARRY_CAPACITY + (BACKPACK_BONUS if count_in(inventory, "large_backpack") > 0 else 0.0)
+
+## The most valuable items in your pack, if you carry a lead-lined case.
+func lead_shielded() -> Array:
+	if count_in(inventory, "lead_case") == 0:
+		return []
+	var sorted := inventory.duplicate()
+	sorted.sort_custom(func(a, b): return float(info(a).get("value", 0)) > float(info(b).get("value", 0)))
+	var out: Array = []
+	for it in sorted:
+		if it["id"] == "lead_case":
+			continue
+		out.append(it)
+		if out.size() >= LEAD_CASE_SLOTS:
+			break
+	return out
+
+func read_manual(item: Dictionary) -> void:
+	var id := String(item["id"])
+	if not CDB.MANUALS.has(id):
+		return
+	if manuals_read.has(id):
+		say("You already know this one.")
+		return
+	manuals_read.append(id)
+	var mdef: Dictionary = CDB.MANUALS[id]
+	say("You study the %s. New recipes unlocked." % item_name(item).to_lower())
+	add_xp(String(mdef["skill"]), float(mdef["xp"]))
+	inventory_changed.emit()
+
+func recipe(id: String) -> Dictionary:
+	for r in CDB.RECIPES:
+		if r["id"] == id:
+			return r
+	return {}
+
+func craft_time(r: Dictionary) -> float:
+	return float(r["time"]) * (1.0 - 0.1 * skill_level(String(r["skill"])))
+
+## "" if you can craft it right now, otherwise the reason you can't.
+func craft_blocker(r: Dictionary, at_bench: bool) -> String:
+	if r.has("manual") and not manuals_read.has(r["manual"]):
+		return "needs the %s" % String(DB.ITEMS[r["manual"]]["name"]).to_lower()
+	if skill_level(String(r["skill"])) < int(r["level"]):
+		return "needs %s %d" % [String(CDB.SKILLS[r["skill"]]["name"]), int(r["level"])]
+	if bool(r["bench"]) and not at_bench:
+		return "needs the workbench"
+	for id in r["inputs"]:
+		if count_in(inventory, String(id)) < int(r["inputs"][id]):
+			return "missing materials"
+	if r.get("action", "") == "reinforce_door" and door_max_hp >= DOOR_MAX_HP * 2.0:
+		return "door fully plated"
+	return ""
+
+func craft(id: String, at_bench: bool) -> void:
+	var r := recipe(id)
+	if r.is_empty():
+		return
+	var why := craft_blocker(r, at_bench)
+	if why != "":
+		say("Can't make that: %s." % why)
+		return
+	for in_id in r["inputs"]:
+		for i in int(r["inputs"][in_id]):
+			take_from(inventory, String(in_id))
+	match String(r.get("action", "")):
+		"reinforce_door":
+			door_max_hp += 50.0
+			door_hp = minf(door_hp + 50.0, door_max_hp)
+			say("Steel plates welded onto the blast door. Door strength %d." % int(door_max_hp))
+		_:
+			for i in int(r.get("count", 1)):
+				inventory.append(make_item(String(r["output"])))
+			say("Made: %s." % String(r["name"]))
+	Sfx.play("reload", null, -4.0)
+	add_xp(String(r["skill"]), float(r["xp"]))
 	inventory_changed.emit()
 
 func fill_water_tank() -> void:

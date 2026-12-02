@@ -963,7 +963,7 @@ func _repair_door() -> void:
 	if Game.take_from(Game.inventory, "scrap").is_empty():
 		Game.say("You need scrap metal to patch the door.")
 		return
-	Game.door_hp = minf(Game.door_hp + 30.0, Game.DOOR_MAX_HP)
+	Game.door_hp = minf(Game.door_hp + 30.0, Game.door_max_hp)
 	Sfx.play("door_clunk", Vector3(0, 1.4, 0))
 	Game.say("Door patched: %d %%." % int(Game.door_hp))
 	if Game.door_hp > 0.0 and _door_open and not _door_moving:
@@ -1073,6 +1073,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("toggle_fog"):
 		_fog_on = not _fog_on
 		Game.say("Line-of-sight fog %s" % ("on" if _fog_on else "off"))
+	elif event.is_action_pressed("craft"):
+		hud.toggle_craft()
 	elif event.is_action_pressed("map"):
 		hud.toggle_map()
 	elif event.is_action_pressed("quicksave"):
@@ -1110,16 +1112,16 @@ func label_blast_door() -> String:
 	var hp := int(Game.door_hp)
 	if hp <= 0:
 		return "Blast door — WRECKED  [E patch with scrap metal]"
-	if hp < int(Game.DOOR_MAX_HP) and Game.count_in(Game.inventory, "scrap") > 0 and not _door_open:
+	if hp < int(Game.door_max_hp) and Game.count_in(Game.inventory, "scrap") > 0 and not _door_open:
 		return "Blast door — %d %%  [E patch with scrap]" % hp
-	var cond := "" if hp >= int(Game.DOOR_MAX_HP) else " — %d %%" % hp
+	var cond := "" if hp >= int(Game.door_max_hp) else " — %d %%" % hp
 	return ("Blast door%s  [E close]" if _door_open else "Blast door%s  [E open]") % cond
 
 
 func use_blast_door() -> void:
 	if _door_moving:
 		return
-	var needs_patch := Game.door_hp <= 0.0 or (Game.door_hp < Game.DOOR_MAX_HP and not _door_open)
+	var needs_patch := Game.door_hp <= 0.0 or (Game.door_hp < Game.door_max_hp and not _door_open)
 	if needs_patch and Game.count_in(Game.inventory, "scrap") > 0:
 		player.start_action("Patching the blast door", 4.0, Callable(self, "_repair_door"))
 		return
@@ -1184,6 +1186,15 @@ func _finish_climb() -> void:
 
 func open_decon() -> void:
 	hud.open_decon()
+
+
+func open_workbench() -> void:
+	hud.open_workbench()
+
+
+func near_workbench() -> bool:
+	return Game.zone == "bunker" and builder.workbench != null \
+		and builder.workbench.global_position.distance_to(player.global_position) < 3.0
 
 
 func open_machine(m: String) -> void:

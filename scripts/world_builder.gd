@@ -66,7 +66,8 @@ var map_buildings: Array = []     # {rect: Rect2, kind: String} for the map pane
 var map_zones: Array = []         # {name, rect, color} for the map panel
 var map_roads: Array = []         # Rect2 (x/z) for the map panel
 var camp_fire: OmniLight3D
-var crown_mat: StandardMaterial3D   # shared by all red-forest crowns; main.gd fades it when you're inside
+var crown_mat: StandardMaterial3D
+var workbench: Node3D   # shared by all red-forest crowns; main.gd fades it when you're inside
 var _mats := {}
 var _blocked: Array = []          # Rect2 areas kept free of random scatter
 
@@ -336,6 +337,10 @@ func build_bunker(main: Node) -> Dictionary:
 	interactable(o + Vector3(5.4, 0, 4.2), "Battery bank", Callable(main, "open_machine").bind("battery"), Vector3(1.8, 1.0, 0.8), Color(0.22, 0.24, 0.22), Callable(Game, "machine_label").bind("battery"))
 	interactable(o + Vector3(10.6, 0, -4.4), "Breaker panel", Callable(main, "open_machine").bind("breakers"), Vector3(1.4, 1.2, 0.4), C_METAL, Callable(Game, "label_breakers"))
 	box(o + Vector3(5.2, 0, -4.4), Vector3(1.0, 1.0, 0.6), Color(0.62, 0.22, 0.15))            # fuel drum
+	# Workbench: crafting and improvised parts (ui/craft_panel.gd)
+	workbench = interactable(o + Vector3(6.2, 0, 2.2), "Workbench  [craft]", Callable(main, "open_workbench"), Vector3(2.2, 0.9, 0.9), Color(0.44, 0.34, 0.22))
+	box(o + Vector3(5.6, 0.9, 2.3), Vector3(0.5, 0.25, 0.35), Color(0.55, 0.15, 0.12), false)   # vice
+	box(o + Vector3(6.9, 0.9, 2.1), Vector3(0.6, 0.12, 0.4), C_METAL, false)                     # tools
 
 	var lights: Array = []
 	var amber := Color(1.0, 0.78, 0.52)

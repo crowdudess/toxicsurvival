@@ -24,6 +24,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 **Tests** (exit code 0 = pass):
 - `godot --headless --path . -s res://tools/test_save_and_paths.gd`: save/load round trip and ghoul pathfinding
 - `godot --headless --path . -s res://tools/test_bunker_systems.gd`: machine wear, fuel, battery, breakers, water, radio, signature
+- `godot --headless --path . --fixed-fps 60 -s res://tools/test_crafting.gd`: recipes, workbench, manuals, skills, improvised parts, gear
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_world_npcs.gd`: wind, trader route and barter, raider combat, a full raid
 
 **Controls**
@@ -41,6 +42,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | R | Reload pistol (uses a magazine) |
 | H | Use a bandage (+20 health) |
 | L | Flashlight on/off (loads new batteries if the old ones are dead) |
+| C | Crafting (also E at the workbench in the machine room) |
 | M | Area map |
 | F3 | Toggle line-of-sight fog |
 | F5 / F9 | Save / load (also autosaves when you return to the bunker and when you sleep) |
@@ -63,6 +65,7 @@ scenes/main.tscn          entry scene (just runs scripts/main.gd)
 scripts/game.gd           autoload: all state + simulation (bunker, needs, dose, decon)
 scripts/item_db.gd        items and loot tables (data only)
 scripts/machine_db.gd     bunker machines, wear parts and circuits (data only)
+scripts/crafting_db.gd    recipes, skills, manuals (data only)
 scripts/main.gd           builds world/camera/UI, routes input, per-frame exposure
 scripts/world_builder.gd  procedural grey-box bunker + surface
 scripts/player.gd         movement, timed actions

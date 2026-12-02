@@ -59,6 +59,15 @@ func _run() -> void:
 	game.breakers["water"] = true
 	main.hud.close_all()
 
+	# 15b. Workbench / crafting panel
+	for id in ["cloth", "cloth", "cloth", "rubber", "rubber", "scrap", "scrap", "charcoal", "manual_reloading"]:
+		game.inventory.append(game.make_item(id))
+	game.skills["mechanics"] = 45.0
+	_teleport(o + Vector3(6.2, 0.1, 1.0))
+	main.open_workbench()
+	await _shot("22_workbench_crafting")
+	main.hud.close_all()
+
 	# 4. Status board
 	main.hud.show_board()
 	await _shot("04_status_board")

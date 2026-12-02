@@ -10,6 +10,7 @@ const DeconPanel = preload("res://scripts/ui/decon_panel.gd")
 const MachinePanel = preload("res://scripts/ui/machine_panel.gd")
 const TradePanel = preload("res://scripts/ui/trade_panel.gd")
 const MapPanel = preload("res://scripts/ui/map_panel.gd")
+const CraftPanel = preload("res://scripts/ui/craft_panel.gd")
 const UI = preload("res://scripts/ui/ui_util.gd")
 const LOG_LINES := 6
 
@@ -19,6 +20,7 @@ var decon: DeconPanel
 var machine: MachinePanel
 var trade: TradePanel
 var map: MapPanel
+var craft: CraftPanel
 var _wind_chip: PanelContainer
 
 # Status card
@@ -98,6 +100,9 @@ func _ready() -> void:
 	map = MapPanel.new()
 	map.main = main
 	root.add_child(map)
+	craft = CraftPanel.new()
+	craft.main = main
+	root.add_child(craft)
 	_build_board(root)
 	_build_death(root)
 	_build_title(root)
@@ -382,10 +387,21 @@ func open_trade(t) -> void:
 func toggle_map() -> void:
 	map.toggle()
 
+func toggle_craft() -> void:
+	inventory.close()
+	machine.close()
+	craft.toggle()
+
+func open_workbench() -> void:
+	inventory.close()
+	machine.close()
+	craft.open(true)
+
 func close_all() -> void:
 	inventory.close()
 	machine.close()
 	trade.close()
+	craft.close()
 	map.visible = false
 	decon.visible = false
 	_board.visible = false
@@ -441,7 +457,7 @@ func _process(_delta: float) -> void:
 	_water_bar.value = Game.thirst
 	_water_val.text = "%d%%" % int(Game.thirst)
 	var w := Game.carried_weight()
-	_load_bar.value = w / Game.CARRY_CAPACITY * 100.0
+	_load_bar.value = w / Game.carry_capacity() * 100.0
 	_load_val.text = "%.1f kg" % w
 	var enc := Game.encumbrance()
 	var enc_col := UI.GREEN
@@ -469,7 +485,7 @@ func _process(_delta: float) -> void:
 		_busy_bar.visible = true
 		_busy_bar.value = (1.0 - p.busy_left / p.busy_total) * 100.0
 		_prompt_text.text = p.busy_label + "..."
-	elif inventory.visible or decon.visible or _board.visible or machine.visible or trade.visible or map.visible:
+	elif inventory.visible or decon.visible or _board.visible or machine.visible or trade.visible or map.visible or craft.visible:
 		_prompt_panel.visible = false
 	elif main.nearest and not p.scripted:
 		_prompt_panel.visible = true

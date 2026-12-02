@@ -7,12 +7,12 @@ extends PanelContainer
 const UI = preload("res://scripts/ui/ui_util.gd")
 const DB = preload("res://scripts/item_db.gd")
 
-const CATEGORY_ORDER := ["Weapons", "Tools", "Ammo", "Medical", "Food & water", "Filters & parts", "Materials", "Other"]
+const CATEGORY_ORDER := ["Weapons", "Tools", "Ammo", "Medical", "Food & water", "Filters & parts", "Materials", "Books", "Other"]
 const KIND_CATEGORY := {
 	"melee": "Weapons", "gun": "Weapons", "tool": "Tools", "battery": "Tools", "ammo": "Ammo", "med": "Medical",
 	"food": "Food & water", "water": "Food & water",
 	"mask_filter": "Filters & parts", "air_cartridge": "Filters & parts", "part": "Filters & parts", "fuel": "Filters & parts",
-	"material": "Materials", "comfort": "Other",
+	"material": "Materials", "comfort": "Other", "manual": "Books", "gear": "Tools",
 }
 
 var main
@@ -108,8 +108,8 @@ func _process(_delta: float) -> void:
 			_dirty = true
 	# Live header (weight changes as filters drain etc. are cheap to redraw)
 	var w := Game.carried_weight()
-	var pct := w / Game.CARRY_CAPACITY * 100.0
-	_weight_label.text = "%.1f / %.0f kg   ·   %s" % [w, Game.CARRY_CAPACITY, Game.encumbrance()]
+	var pct := w / Game.carry_capacity() * 100.0
+	_weight_label.text = "%.1f / %.0f kg   ·   %s" % [w, Game.carry_capacity(), Game.encumbrance()]
 	_weight_bar.value = pct
 	var enc := Game.encumbrance()
 	var bar_col := UI.GREEN
@@ -253,6 +253,9 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 			return UI.small_button("Use", Callable(self, "_timed").bind("Dressing the wound", 3.0, Callable(Game, "consume_item").bind(item)))
 		"mask_filter":
 			return UI.small_button("Fit", Callable(main.player, "try_swap_filter").bind(item))
+		"manual":
+			if not Game.manuals_read.has(id):
+				return UI.small_button("Read", Callable(self, "_timed").bind("Reading", 6.0, Callable(Game, "read_manual").bind(item)))
 		"tool":
 			if id == "flashlight":
 				return UI.small_button("Off" if Game.flashlight_lit() else "On", Callable(self, "_toggle_torch"))

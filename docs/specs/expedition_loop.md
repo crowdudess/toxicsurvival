@@ -169,6 +169,30 @@ Project Zomboid–style vision, everywhere (surface and bunker):
 - Fogged areas are darkened, not erased (remembered terrain). **F3** toggles it.
 - Tech note: `shaders/vision.gdshader` rebuilds each pixel's world position from the depth buffer, which is why 3D MSAA is off in `project.godot`. Godot's Forward+ depth texture isn't readable with MSAA on, and the pixel/posterize filter hides the aliasing anyway.
 
-## 14. Phase 0 kill test
+## 14. Workshop, crafting and skills (GDD §11: repair > craft)
+
+**Where:** field recipes anywhere (**C**); everything else at the **workbench** in the machine room (E). Crafting is a timed action; moving cancels it.
+
+| Recipe | Inputs | Where / requirement |
+|---|---|---|
+| Bandages ×2 | cloth | anywhere |
+| Improvised mask filter (×0.4 life) | 2 cloth, charcoal | anywhere |
+| Improvised air filter (HEPA at 40 %) | 3 cloth, 2 charcoal | bench |
+| Improvised fan belt (55 %) | 2 rubber | bench |
+| Improvised pump seal (50 %) | rubber, scrap | bench, Mechanics 1 |
+| Improvised fuel filter (45 %) | 2 cloth, scrap | bench, Mechanics 1 |
+| Rewound fan motor (60 %) | 2 scrap, circuit board | bench, Electrics 1, *Electrician's guide* |
+| 9 mm magazine | scrap, gunpowder | bench, Mechanics 1, *Reloading manual* |
+| Lead-lined case | 4 scrap | bench, Mechanics 1. The 4 most valuable items you carry stop picking up contamination |
+| Large backpack (+8 kg) | 4 cloth, scrap | bench |
+| Blast door plating (+50, max 200) | 4 scrap | bench, Mechanics 2, *Machinist's handbook* |
+
+**Never closed loop:** spark plugs, bearings, membranes and battery cells can't be made, and improvised stand-ins go into machines at 40–60 % (+5 % per skill level, max 95 %) while a salvaged spare goes in at 100 %.
+
+**Skills** (levels 0–5 at 30 / 80 / 160 / 280 / 450 XP): **Mechanics** (crafting, generator and water repairs), **Electrics** (air filtration and battery repairs), **Medicine** (bandaging). Each level: crafting and repairs 10 % faster, improvised parts +5 %, bandages +4 HP. XP: crafting 6–30, a repair 10, a bandage 5.
+
+**Manuals** (loot): reading one (6 s) unlocks its recipes and gives skill XP. Machinist's handbook (garages, industrial), Electrician's guide (industrial), Field medicine guide (houses, clinic, ranger station), Reloading manual (raider camp). Charcoal: houses, ranger station, barn. Rubber: garages, gas station, barn, industrial. Gunpowder: raider camp and raiders.
+
+## 15. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.
