@@ -39,7 +39,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 | I or Tab | Inventory (the world keeps running) |
 | Q | Grab everything the bunker needs from a container (★ items) |
 | F | Swap mask filter (3 s, mask open) |
-| Right click / Ctrl (hold) | Aim: raise the weapon, creep at half speed, face the cursor; a gun shows an aiming laser that goes red → yellow → green as it steadies |
+| Right click / Ctrl (hold) | Aim: raise the weapon, creep at half speed, face the cursor; a gun shows a crosshair that closes in and goes red → yellow → green as it steadies, with the rounds left beside it |
 | Left click / Space | While aiming a gun: shoot (hold for full auto). Melee weapon: swing. Not aiming with a gun or empty hands: shove / butt-stroke; on a ghoul lying at your feet: stomp |
 | 1 / 2 / 3 | Melee / pistol / long gun (press again to cycle if you carry several) |
 | R | Reload the gun in hand (each gun uses its own ammo) |
