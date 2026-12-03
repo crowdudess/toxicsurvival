@@ -163,6 +163,25 @@ func _run() -> void:
 	_check(game.gear_cond("outfit") < 100.0 or game.gear_cond("mask") < 100.0, "a ghoul attack wears your gear (outfit %d%%, mask %d%%)" % [int(game.gear_cond("outfit")), int(game.gear_cond("mask"))])
 	g.global_position = Vector3(100, 0.1, 100)
 
+	# ---------- hover tooltip compares with what's worn / in hand
+	var Tip = load("res://scripts/ui/item_tip.gd")
+	_fresh("outfit", "nbc_suit")
+	var cmp: Dictionary = Tip.compare_target(game.make_item("leather_coat"))
+	_check(not cmp.is_empty() and cmp["id"] == "nbc_suit", "tooltip compares a found outfit with the one you wear")
+	var rows := {}
+	for st in Tip.stats(game.make_item("leather_coat")):
+		rows[st[0]] = st
+	var mine := {}
+	for st in Tip.stats(cmp):
+		mine[st[0]] = st
+	_check(rows["Stops claws"][1] > mine["Stops claws"][1] and rows["Stops claws"][3] > 0, "leather shows as better at stopping claws")
+	_check(rows["Fallout seal"][1] < mine["Fallout seal"][1], "and worse at keeping fallout out")
+	game.inventory.append(game.make_item("shotgun"))
+	game.equip("shotgun")
+	var cg: Dictionary = Tip.compare_target(game.make_item("hunting_rifle"))
+	_check(not cg.is_empty() and cg["id"] == "shotgun", "a found long gun is compared with the one in hand")
+	_fresh("outfit", "work_overalls")
+
 	# ---------- saved
 	game.worn["outfit"]["holes"] = 2
 	game.worn["outfit"]["cond"] = 47.0

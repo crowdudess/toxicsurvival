@@ -15,6 +15,8 @@ const HealthPanel = preload("res://scripts/ui/health_panel.gd")
 const UI = preload("res://scripts/ui/ui_util.gd")
 const LOG_LINES := 6
 
+const ItemTip = preload("res://scripts/ui/item_tip.gd")
+var tip
 var main                           # main.gd (untyped to avoid a preload cycle)
 var inventory: InventoryPanel
 var decon: DeconPanel
@@ -120,6 +122,8 @@ func _ready() -> void:
 	_build_board(root)
 	_build_death(root)
 	_build_title(root)
+	tip = ItemTip.new()
+	root.add_child(tip)
 
 	Game.message.connect(_on_message)
 	Game.died.connect(_on_died)

@@ -200,6 +200,8 @@ func _row(list: VBoxContainer, g: Dictionary, need: Array, mine: bool, alt: bool
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UI.row_style(alt, in_hand))
 	list.add_child(panel)
+	if main and main.hud and main.hud.tip:
+		main.hud.tip.track(panel, first)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
 	panel.add_child(hb)
@@ -301,6 +303,8 @@ func _worn_row(slot: String) -> void:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
 	_worn_box.add_child(hb)
+	if not it.is_empty() and main and main.hud and main.hud.tip:
+		main.hud.tip.track(hb, it)
 	var title := UI.label(("Mask" if slot == "mask" else "Outfit"), 13, Color(0.75, 0.78, 0.72))
 	title.custom_minimum_size = Vector2(54, 0)
 	hb.add_child(title)

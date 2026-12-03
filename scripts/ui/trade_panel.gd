@@ -121,6 +121,8 @@ func _row(list: VBoxContainer, item: Dictionary, btn_text: String, cb: Callable,
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", UI.row_style(alt))
 	list.add_child(p)
+	if main and main.hud and main.hud.tip:
+		main.hud.tip.track(p, item)
 	var hb := HBoxContainer.new()
 	p.add_child(hb)
 	var c := float(item["contam"])

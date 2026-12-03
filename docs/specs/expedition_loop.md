@@ -286,6 +286,8 @@ You wear one **mask** and one **outfit**. Each has a condition (0–100 %); outf
 
 **Swapping.** Wear a found mask (4 s; on the surface you breathe raw air while it's off) or outfit (8 s). The old one goes into your bag. Worn gear counts half its weight.
 
+**Item tooltips.** Hovering any item (inventory, containers, the WORN rows, the trader) shows its stats compared with what you use in that slot: the weapon in hand (or the one you carry for that slot), the worn mask or outfit, or another filter. **Green** = better, **red** = worse, **yellow** = the same, with the difference (▲/▼). Lower is better for swing time, spread, aim time, recoil, reload, stamina cost, noise, leak, holes and weight.
+
 ## 18. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.
