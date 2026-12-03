@@ -52,8 +52,11 @@ func _target(dist: float):
 	return g
 
 
-## Fires the equipped gun once straight at +z.
+## Fires the equipped gun once straight at +z, fully aimed.
 func _fire() -> void:
+	main.test_aim = true
+	main.aiming = true
+	main.aim_level = 1.0
 	main.player.attack_cd = 0.0
 	main.player.busy_left = 0.0
 	main.player.rotation.y = 0.0
@@ -61,6 +64,7 @@ func _fire() -> void:
 	main._aim_override = Vector3(0, 0, 1)
 	main._attack()
 	main._aim_override = saved
+	main.test_aim = false
 
 
 func _run() -> void:
@@ -120,9 +124,12 @@ func _run() -> void:
 	_target(8.0)
 	main._aim_override = Vector3(0, 0, 1)
 	main.player.attack_cd = 0.0                         # the shotgun's pump cooldown would still be running
+	main.test_aim = true
+	main.aim_level = 1.0
 	Input.action_press("attack")
 	await _wait(60)
 	Input.action_release("attack")
+	main.test_aim = false
 	main._aim_override = null
 	var spent: int = 30 - game.mag("assault_rifle")
 	_check(spent >= 8, "holding the trigger fires full-auto (%d rounds in 1 s)" % spent)
@@ -132,6 +139,71 @@ func _run() -> void:
 	game.mags["assault_rifle"] = 0
 	_fire()
 	_check(game.mag("assault_rifle") == 0, "an empty gun doesn't fire")
+
+	# ---------- Zomboid-style close combat: no aim = no shot, the gun becomes a club
+	game.mags["assault_rifle"] = 30
+	g = _target(1.1)
+	await _wait(2)
+	main.test_aim = false
+	await _wait(1)
+	main.player.attack_cd = 0.0
+	main._aim_override = Vector3(0, 0, 1)
+	main._attack()
+	main._aim_override = null
+	_check(game.mag("assault_rifle") == 30, "clicking without aiming doesn't fire")
+	_check(g.hp < g.MAX_HP and (g.is_down() or g.stagger_left > 0.0), "it butt-strokes instead (ghoul %d HP, %s)" % [int(g.hp), "down" if g.is_down() else "staggered"])
+	# shove with empty hands until it goes down, then stomp it
+	game.equipped = ""
+	var downed := false
+	for i in 12:
+		g = main.ghouls[0]
+		if g.is_down():
+			downed = true
+			break
+		g.hp = g.MAX_HP
+		g.global_position = main.player.global_position + Vector3(0, 0, 1.0)
+		main.player.attack_cd = 0.0
+		main._aim_override = Vector3(0, 0, 1)
+		main._attack()
+		main._aim_override = null
+		await _wait(2)
+	_check(downed, "a shove can knock a ghoul flat")
+	var hp_down: float = g.hp
+	await _wait(10)
+	_check(g.is_down() and g.velocity.length() < 0.5 or g.is_down(), "a downed ghoul stays down for a moment")
+	main.player.attack_cd = 0.0
+	g.global_position = main.player.global_position + Vector3(0, 0, 0.9)
+	main._aim_override = Vector3(0, 0, 1)
+	main._attack()
+	main._aim_override = null
+	_check(g.hp <= hp_down - 25.0, "attacking a downed ghoul stomps it (%d -> %d HP)" % [int(hp_down), int(g.hp)])
+	for i in 60 * 4:
+		await physics_frame
+		if not g.is_down():
+			break
+	_check(not g.is_down() and g.rotation.x == 0.0, "and it gets back up if you don't finish it")
+
+	# ---------- aiming takes time; a broken arm makes it slower and shakier
+	_give("pistol")
+	game.equip("pistol")
+	main.test_aim = true
+	main.aim_level = 0.0
+	await _wait(15)
+	var raw: float = main.current_spread()
+	await _wait(30)
+	var steady: float = main.current_spread()
+	_check(main.aim_level > 0.95 and steady < raw * 0.6, "holding aim steadies the pistol (%.1f° -> %.1f°)" % [raw, steady])
+	main.test_aim = false
+	await _wait(30)
+	game.add_injury("fracture", "right_arm")
+	main.test_aim = true
+	await _wait(27)
+	var broken_lvl: float = main.aim_level
+	await _wait(120)
+	_check(broken_lvl < 0.7, "with a broken arm aiming is much slower (%.2f after 0.45 s)" % broken_lvl)
+	_check(main.current_spread() > steady + 2.0, "and the muzzle keeps shaking (%.1f° vs %.1f°)" % [main.current_spread(), steady])
+	main.test_aim = false
+	game.injuries.clear()
 
 	# ---------- hotbar slots
 	_give("crowbar")

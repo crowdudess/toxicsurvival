@@ -6,6 +6,7 @@ const WorldBuilder = preload("res://scripts/world_builder.gd")
 const Player = preload("res://scripts/player.gd")
 const Interactable = preload("res://scripts/interactable.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
+const Reticle = preload("res://scripts/ui/reticle.gd")
 const Geiger = preload("res://scripts/geiger.gd")
 const Ghoul = preload("res://scripts/ghoul.gd")
 const Raider = preload("res://scripts/raider.gd")
@@ -95,6 +96,7 @@ var _fog_on := true
 var _noise_t := 0.0
 var _hand: MeshInstance3D
 var _hand_kind := "?"
+var _hand_raised := true
 var _bloom := 0.0                                    # extra spread (deg) built up by sustained fire
 var _filter_on := true
 
@@ -131,6 +133,9 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.main = self
 	add_child(hud)
+	var ret := Reticle.new()
+	ret.main = self
+	hud.add_child(ret)
 	Game.decon_done.connect(_on_decon_done)
 	Game.med_bay_check = Callable(self, "near_med_cot")
 	_bake_navmesh()
@@ -138,8 +143,8 @@ func _ready() -> void:
 	if save.is_empty():
 		_enter_zone("bunker", WorldBuilder.BUNKER_ORIGIN + Vector3(0, 0.1, 1.5))
 		Game.say("Day 1. The radio is silent. Check the status board, then gear up.")
-		Game.say("WASD move · Shift sprint · E use · I inventory · F swap filter · L flashlight")
-		Game.say("Click attack · 1 crowbar · 2 pistol · R reload · H health · C craft")
+		Game.say("WASD move · Shift sprint · Right-click aim, click attack · E use · I inventory · F swap filter · L flashlight")
+		Game.say("Hold right-click to aim a gun, click to shoot · click unaimed to shove/bash · 1 melee · 2 pistol · 3 long gun · R reload · H health · C craft")
 		Game.say("F5 save · F9 load · [ ] brightness · F2 retro filter")
 	else:
 		_apply_world(save["world"])
@@ -423,6 +428,7 @@ func _process(delta: float) -> void:
 	_update_world_bits(delta)
 	_update_vision()
 	_update_hand()
+	_update_aim(delta)
 	_update_autofire(delta)
 	_cleanup_piles()
 	_update_nearest()
@@ -540,31 +546,101 @@ func _aim_dir() -> Vector3:
 	return dir.normalized()
 
 
+## Zomboid-style: hold right-click (or Ctrl) to raise the weapon. A gun only fires while aimed,
+## and needs a moment to steady (longer with a broken arm). Click without aiming and you fight
+## up close: a melee weapon swings, a gun is used as a club (butt-stroke), empty hands shove.
+## Shoves and heavy blows knock ghouls flat; attack one lying at your feet and you stomp it.
 func _attack() -> void:
 	if Game.dead or player.scripted or player.busy_left > 0.0 or player.attack_cd > 0.0:
 		return
-	if not Game.weapon_ready():
-		Game.say("Nothing in hand. 1 melee · 2 pistol · 3 long gun.")
-		return
-	var w: Dictionary = DB.ITEMS[Game.equipped]
 	var dir := _aim_dir()
 	player.rotation.y = atan2(dir.x, dir.z)
+	var w: Dictionary = DB.ITEMS[Game.equipped] if Game.weapon_ready() else {}
+	if w.get("kind", "") == "melee":
+		_melee(w, dir)
+	elif w.get("kind", "") == "gun" and aiming:
+		_shoot(w, dir)
+	else:
+		_shove(w, dir)
+
+
+## Enemies in front of the player within `reach`, nearest first.
+func _in_arc(dir: Vector3, reach: float, half_angle_deg: float) -> Array:
+	var out: Array = []
+	for g in get_tree().get_nodes_in_group("hittable"):
+		if g.dead or g.get("gone"):
+			continue
+		var to: Vector3 = g.global_position - player.global_position
+		to.y = 0.0
+		if to.length() <= reach and (to.length() < 0.35 or dir.angle_to(to.normalized()) < deg_to_rad(half_angle_deg)):
+			out.append(g)
+	out.sort_custom(func(a, b): return a.global_position.distance_to(player.global_position) < b.global_position.distance_to(player.global_position))
+	return out
+
+
+func _is_down(g) -> bool:
+	return g.has_method("is_down") and g.is_down()
+
+
+func _melee(w: Dictionary, dir: Vector3) -> void:
+	player.attack_cd = float(w["cooldown"]) * (1.25 if Game.has_fracture("_arm") else 1.0)
+	_swing_hand()
+	Sfx.play("swing", null, -4.0, 0.15)
+	_noise(player.global_position, float(w["noise"]))
+	var left := int(w.get("hits", 1))
+	for g in _in_arc(dir, float(w["range"]) + 0.3, 55.0):
+		if left <= 0:
+			break
+		left -= 1
+		var dmg := float(w["damage"]) * randf_range(0.85, 1.15) * Game.arm_factor()
+		if _is_down(g):
+			dmg *= 2.0                                   # a ghoul on the floor can't protect its head
+		g.hit(dmg)
+		if not g.dead:
+			var push: Vector3 = (g.global_position - player.global_position).normalized() * 2.0
+			if randf() < float(w.get("knock", 0.2)) * Game.arm_factor():
+				g.knock_down(randf_range(2.0, 3.2), push)
+			else:
+				g.stagger(0.35, push * 0.5)
+
+
+func _shove(w: Dictionary, dir: Vector3) -> void:
+	var targets := _in_arc(dir, 1.5, 65.0)
+	# Something lying at your feet and nothing standing in the way: stomp it
+	if not targets.is_empty() and _is_down(targets[0]):
+		var g = targets[0]
+		player.attack_cd = 0.75
+		_swing_hand()
+		Sfx.play("hit", g.global_position, -2.0, 0.2)
+		_noise(player.global_position, 4.0)
+		g.hit(randf_range(26.0, 34.0) * (0.7 if Game.has_fracture("_leg") else 1.0))
+		if g.dead:
+			Game.say("You stomp on it.")
+		return
+	var bash := float(w.get("bash", 0.0))
+	player.attack_cd = 0.75 if bash > 0.0 else 0.6
+	_swing_hand()
+	Sfx.play("swing", null, -6.0, 0.2)
+	_noise(player.global_position, 3.5)
+	var n := 0
+	for g in targets:
+		if n >= 2:
+			break
+		n += 1
+		var push: Vector3 = (g.global_position - player.global_position).normalized() * 3.0
+		g.hit(maxf(bash, 3.0) * randf_range(0.8, 1.2) * Game.arm_factor())
+		if g.dead:
+			continue
+		var knock := (0.55 if bash > 0.0 else 0.45) * Game.arm_factor()
+		if randf() < knock:
+			g.knock_down(randf_range(1.6, 2.8), push)
+		else:
+			g.stagger(0.7, push)
+
+
+func _shoot(w: Dictionary, dir: Vector3) -> void:
 	player.attack_cd = float(w["cooldown"])
 	var origin := player.global_position + Vector3(0, 1.2, 0)
-
-	if w["kind"] == "melee":
-		_swing_hand()
-		Sfx.play("swing", null, -4.0, 0.15)
-		_noise(player.global_position, float(w["noise"]))
-		for g in get_tree().get_nodes_in_group("hittable"):
-			if g.dead or g.get("gone"):
-				continue
-			var to: Vector3 = g.global_position - player.global_position
-			to.y = 0.0
-			if to.length() <= float(w["range"]) + 0.3 and dir.angle_to(to.normalized()) < deg_to_rad(55.0):
-				g.hit(float(w["damage"]) * randf_range(0.85, 1.15) * Game.arm_factor())
-		return
-
 	var gun := Game.equipped
 	if Game.mag(gun) <= 0:
 		Game.say("Click. Empty — press R to reload.")
@@ -575,7 +651,8 @@ func _attack() -> void:
 	# Each gun sounds a little different: a deep boom for the shotgun, a sharp crack for the rifle
 	Sfx.play_pitched("gunshot", {"shotgun": 0.75, "hunting_rifle": 0.85, "assault_rifle": 1.15}.get(gun, 1.0), 2.0 if gun != "pistol" else 0.0)
 	_noise(player.global_position, float(w["noise"]))
-	var spread := deg_to_rad(float(w.get("spread", 1.0)) + _bloom)
+	var spread := deg_to_rad(current_spread())
+	aim_level = maxf(aim_level - float(w.get("recoil", 0.3)) * (1.5 if Game.has_fracture("_arm") else 1.0), 0.0)
 	if w.get("auto", false):
 		_bloom = minf(_bloom + 0.7, 8.0)               # sustained fire walks the muzzle off target
 	var space := get_world_3d().direct_space_state
@@ -594,6 +671,46 @@ func _attack() -> void:
 					dmg *= clampf(1.0 - (origin.distance_to(end) - float(w["falloff"])) / 8.0, 0.25, 1.0)
 				col.hit(dmg)
 		_tracer(origin, end)
+
+
+# ---------------------------------------------------------------- aiming
+
+var aiming := false
+var aim_level := 0.0                                   # 0 = just raised, 1 = steady
+var test_aim := false                                  # tests can hold "aim" without a mouse
+
+
+## Current cone half-angle in degrees for the gun in hand.
+func current_spread() -> float:
+	if not Game.weapon_ready() or not Game.is_gun(Game.equipped):
+		return 0.0
+	var w: Dictionary = DB.ITEMS[Game.equipped]
+	var unsteady := 9.0 if int(w.get("pellets", 1)) == 1 else 5.0
+	var s := float(w.get("spread", 1.0)) + (1.0 - aim_level) * unsteady + _bloom + Game.arm_sway()
+	if player.is_moving:
+		s += 1.5
+	return s
+
+
+func _update_aim(delta: float) -> void:
+	aiming = (test_aim or (Input.is_action_pressed("aim") and not hud.panel_open())) \
+		and not Game.dead and not player.scripted and player.busy_left <= 0.0
+	player.aiming = aiming
+	var gun := Game.weapon_ready() and Game.is_gun(Game.equipped)
+	if aiming:
+		var dir := _aim_dir()
+		player.rotation.y = lerp_angle(player.rotation.y, atan2(dir.x, dir.z), clampf(18.0 * delta, 0.0, 1.0))
+		if gun:
+			var t := float(DB.ITEMS[Game.equipped].get("aim", 0.6)) * Game.aim_time_factor()
+			var cap := 0.55 if player.is_moving else 1.0
+			aim_level = move_toward(aim_level, cap, delta / t) if aim_level < cap else move_toward(aim_level, cap, delta)
+	else:
+		aim_level = maxf(aim_level - delta * 3.0, 0.0)
+	var raised := aiming and gun
+	if raised != _hand_raised:
+		_hand_raised = raised
+		_hand.position = Vector3(0.18, 1.3, 0.45) if raised else Vector3(0.32, 1.0, 0.25)
+		_hand.rotation.x = 0.0 if raised else 0.6
 
 
 func _tracer(a: Vector3, b: Vector3) -> void:
@@ -619,10 +736,11 @@ func _tracer(a: Vector3, b: Vector3) -> void:
 
 
 func _swing_hand() -> void:
+	var rest := 0.0 if _hand_raised else 0.6
 	_hand.rotation.x = -1.2
 	var tw := create_tween()
-	tw.tween_property(_hand, "rotation:x", 0.7, 0.12)
-	tw.tween_property(_hand, "rotation:x", 0.0, 0.2)
+	tw.tween_property(_hand, "rotation:x", 1.0, 0.12)
+	tw.tween_property(_hand, "rotation:x", rest, 0.2)
 
 
 ## Full-auto weapons keep firing while the attack button is held; spread recovers when you stop.
@@ -630,7 +748,7 @@ func _update_autofire(delta: float) -> void:
 	_bloom = maxf(_bloom - delta * 10.0, 0.0)
 	if not Game.weapon_ready() or not DB.ITEMS[Game.equipped].get("auto", false):
 		return
-	if Input.is_action_pressed("attack") and not hud.panel_open():
+	if aiming and Input.is_action_pressed("attack") and not hud.panel_open():
 		_attack()
 
 

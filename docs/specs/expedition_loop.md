@@ -230,7 +230,15 @@ All stats are data in `scripts/item_db.gd`. Each gun keeps its own magazine; **R
 | Hunting rifle | 110 (one-shots a ghoul) | 34 m, 0.4° | 1.4 s | 65 m | 5 · .308 rounds | barn, ranger station, raider drops |
 | Assault rifle | 28, **full auto** (spread grows +0.7° per shot, up to +8°) | 24 m, 2.5° | 0.11 s | 50 m | 30 · 7.62 magazine | police armory, raider camp (rare) |
 
-Melee damage is ×0.6 with a broken arm. Guns don't degrade yet.
+Guns don't degrade yet.
+
+### Combat (Zomboid-style)
+
+- **Aim = hold right-click (or Ctrl).** You raise the weapon, walk at half speed, can't sprint, and turn to face the cursor. **Guns only fire while aimed.**
+- **Aiming takes time.** A gun starts unsteady (+9° of spread, +5° for the shotgun) and steadies over its *aim* time: pistol 0.45 s, shotgun 0.7, assault rifle 0.8, hunting rifle 1.1. Walking caps it at 55 % steady and adds 1.5°. Each shot throws the aim back (*recoil*: rifle 0.8, shotgun 0.55, pistol 0.3, AR 0.1). The reticle at the cursor is drawn at the true spread for that distance: red → cream → green when fully steady.
+- **Not aiming = close combat.** A melee weapon swings (crowbar 30 % knockdown, machete 10 %, sledgehammer 70 % and hits 2 enemies). A gun becomes a club: butt-stroke for 8–14 damage, 55 % knockdown, otherwise a stagger back. Empty hands shove (45 % knockdown). Shoves and bashes hit up to two enemies.
+- **Knockdown and stomp.** A ghoul knocked flat lies for 1.6–3 s, can't attack, and bullets fly over it. Melee blows on it do double damage; with a gun or empty hands you **stomp** it (26–34). If you don't finish it, it gets up. Raiders don't fall; they only stagger and can't shoot while staggered.
+- **Broken arm.** Aim time ×2.2 (×1.6 splinted), multiplied per broken arm; deep or gunshot arm wounds ×1.25. +3° of permanent shake (1.5° splinted). Recoil ×1.5. Melee and shoves do ×0.6 damage and knock down less; melee swings are 25 % slower. A broken leg weakens your stomp.
 
 **Raiders** carry a rifle (16 m, 9–16 damage) or a shotgun (9 m, 14–30 damage up close, very accurate inside 5 m): guards rifle/shotgun/rifle, the patrol one of each, raid parties lead with a shotgun. A dead raider drops his gun 18 % of the time and its ammo 50 %.
 

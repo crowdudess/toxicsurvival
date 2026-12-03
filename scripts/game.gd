@@ -251,6 +251,14 @@ func _setup_input() -> void:
 		var sp := InputEventKey.new()
 		sp.physical_keycode = KEY_SPACE
 		InputMap.action_add_event("attack", sp)
+	if not InputMap.has_action("aim"):
+		InputMap.add_action("aim")
+		var rb := InputEventMouseButton.new()
+		rb.button_index = MOUSE_BUTTON_RIGHT
+		InputMap.action_add_event("aim", rb)
+		var ck := InputEventKey.new()
+		ck.physical_keycode = KEY_CTRL
+		InputMap.action_add_event("aim", ck)
 	for action in keys:
 		if InputMap.has_action(action):
 			continue
@@ -677,6 +685,26 @@ func move_factor() -> float:
 ## Melee damage multiplier from arm injuries.
 func arm_factor() -> float:
 	return 0.6 if has_fracture("_arm") else 1.0
+
+## How much longer it takes to steady a gun: a broken arm is slow and shaky, a splint helps a bit.
+func aim_time_factor() -> float:
+	var f := 1.0
+	for w in injuries:
+		if not String(w["part"]).ends_with("_arm"):
+			continue
+		if w["type"] == "fracture":
+			f *= 1.6 if bool(w["splinted"]) else 2.2
+		elif w["type"] == "deep" or w["type"] == "gunshot":
+			f *= 1.25
+	return f
+
+## Extra spread (degrees) that never goes away while an arm is broken: the muzzle shakes.
+func arm_sway() -> float:
+	var s := 0.0
+	for w in injuries:
+		if w["type"] == "fracture" and String(w["part"]).ends_with("_arm"):
+			s += 1.5 if bool(w["splinted"]) else 3.0
+	return s
 
 func _worst_unbandaged() -> Variant:
 	var best = null

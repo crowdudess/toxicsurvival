@@ -49,6 +49,8 @@ var _side_left := 0.0
 var _side_dir := Vector3.ZERO
 var foe = null                      # current enemy: the player or a ghoul
 var _pick_t := 0.0
+var stagger_left := 0.0             # shoved or butt-stroked: reeling, can't shoot
+var _push := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -160,6 +162,23 @@ func _die() -> void:
 	died.emit(self)
 
 
+## Shoved or butt-stroked: reels back for `t` seconds (raiders keep their feet).
+func stagger(t: float, push := Vector3.ZERO) -> void:
+	if dead:
+		return
+	stagger_left = maxf(stagger_left, t)
+	_push = push
+	_fire_cd = maxf(_fire_cd, t + 0.3)
+
+
+func knock_down(t: float, push := Vector3.ZERO) -> void:
+	stagger(t * 0.5, push)
+
+
+func is_down() -> bool:
+	return false
+
+
 ## Restores a raider that was already dead in a save.
 func lie_dead() -> void:
 	hp = 0.0
@@ -183,6 +202,12 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	_fire_cd = maxf(_fire_cd - delta, 0.0)
+	if stagger_left > 0.0:
+		stagger_left -= delta
+		_push = _push.move_toward(Vector3.ZERO, 8.0 * delta)
+		velocity = Vector3(_push.x, 0.0, _push.z)
+		move_and_slide()
+		return
 
 	var night := Game.is_night()
 

@@ -11,6 +11,7 @@ var is_sprinting := false
 var mask_open := false            # true while swapping filters: you breathe raw air
 var scripted := false             # true during cutscene-style moves (walking the stairs)
 var attack_cd := 0.0
+var aiming := false               # right-click held: slow walk, facing set by main.gd
 
 # Timed action (searching, transferring, swapping filters...). Moving cancels it.
 var busy_left := 0.0
@@ -82,8 +83,10 @@ func _physics_process(delta: float) -> void:
 
 	var enc := Game.encumbrance()
 	is_moving = dir != Vector3.ZERO
-	is_sprinting = is_moving and Input.is_action_pressed("sprint") and (enc == "Light" or enc == "Loaded")
+	is_sprinting = is_moving and not aiming and Input.is_action_pressed("sprint") and (enc == "Light" or enc == "Loaded")
 	var speed := SPRINT_SPEED if is_sprinting else WALK_SPEED
+	if aiming:
+		speed = WALK_SPEED * 0.5                     # creeping with the weapon up
 	speed *= Game.move_factor()                      # broken or wounded legs
 	match enc:
 		"Loaded":
@@ -101,7 +104,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
 
-	if is_moving:
+	if is_moving and not aiming:
 		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), clampf(12.0 * delta, 0.0, 1.0))
 
 	attack_cd = maxf(attack_cd - delta, 0.0)

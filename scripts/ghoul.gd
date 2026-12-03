@@ -37,6 +37,10 @@ var _shriek_cd := 0.0
 var foe = null                      # what it's hunting right now: the player or a raider
 var _pick_t := 0.0
 var _nav_target := Vector3(INF, INF, INF)
+var down_left := 0.0                # knocked flat: helpless until it gets up (stomp it!)
+var stagger_left := 0.0             # shoved: reeling back, can't attack
+var _push := Vector3.ZERO
+var _stand_y := 0.0
 
 
 func _ready() -> void:
@@ -111,6 +115,41 @@ func hit(amount: float, attacker: Node3D = null) -> void:
 		_die()
 
 
+func is_down() -> bool:
+	return down_left > 0.0 and not dead
+
+
+## Shoved or hit hard: reels back for `t` seconds, sliding along `push` (m/s).
+func stagger(t: float, push := Vector3.ZERO) -> void:
+	if dead or is_down():
+		return
+	stagger_left = maxf(stagger_left, t)
+	_push = push
+	_attack_cd = maxf(_attack_cd, t)
+
+
+## Knocked flat on its back for `t` seconds.
+func knock_down(t: float, push := Vector3.ZERO) -> void:
+	if dead:
+		return
+	if not is_down():
+		_stand_y = position.y
+		rotation.x = -PI / 2.0
+		position.y += 0.3
+	down_left = maxf(down_left, t)
+	stagger_left = 0.0
+	_push = push
+	state = "chase"
+	_lose_timer = 5.0
+
+
+func _get_up() -> void:
+	down_left = 0.0
+	rotation.x = 0.0
+	position.y = _stand_y
+	_attack_cd = 0.6
+
+
 ## Restores a ghoul that was already dead in a save (no loot, no message).
 func lie_dead() -> void:
 	hp = 0.0
@@ -125,6 +164,8 @@ func lie_dead() -> void:
 
 
 func _die() -> void:
+	down_left = 0.0
+	stagger_left = 0.0
 	dead = true
 	state = "dead"
 	velocity = Vector3.ZERO
@@ -147,6 +188,18 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	_attack_cd = maxf(_attack_cd - delta, 0.0)
+	if down_left > 0.0 or stagger_left > 0.0:
+		_push = _push.move_toward(Vector3.ZERO, 8.0 * delta)
+		velocity = Vector3(_push.x, 0.0, _push.z)
+		if down_left > 0.0:
+			global_position += velocity * delta             # sliding on its back
+			down_left -= delta
+			if down_left <= 0.0:
+				_get_up()
+		else:
+			move_and_slide()
+			stagger_left -= delta
+		return
 	_shriek_cd = maxf(_shriek_cd - delta, 0.0)
 	var night := Game.is_night()
 	var sight := SIGHT_NIGHT if night else SIGHT_DAY
