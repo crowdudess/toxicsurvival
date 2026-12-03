@@ -50,6 +50,27 @@ const RAID_THRESHOLD := 100.0
 const RAID_FIRST_DAY := 3           # no raid before day 3
 const DOOR_MAX_HP := 100.0
 
+# Weather as a hazard system (GDD §8.4). Each factor multiplies a baseline and fades in/out
+# over WEATHER_FADE game hours at the start and end of a spell.
+#   dust: open-air filter load · view: how far you see · sight: how far ghouls/raiders/hounds see
+#   noise: how far your footsteps carry · heat: how visible the bunker's exhaust is (raid heat)
+#   scent: how far hounds smell you · skin: extra fallout on skin and porous kit (wet fallout)
+const WEATHERS := {
+	"clear":      {"name": "Clear and calm", "dust": 0.8, "view": 1.0, "sight": 1.1, "noise": 1.0, "heat": 1.35, "scent": 1.0, "skin": 0.0, "hours": [6.0, 14.0]},
+	"overcast":   {"name": "Overcast", "dust": 1.0, "view": 0.85, "sight": 1.0, "noise": 1.0, "heat": 1.0, "scent": 1.0, "skin": 0.0, "hours": [5.0, 12.0]},
+	"rain":       {"name": "Fallout rain", "dust": 0.45, "view": 0.6, "sight": 0.75, "noise": 0.65, "heat": 0.8, "scent": 0.5, "skin": 1.0, "hours": [2.0, 6.0]},
+	"dust_storm": {"name": "Dust storm", "dust": 2.6, "view": 0.3, "sight": 0.45, "noise": 0.55, "heat": 0.25, "scent": 0.6, "skin": 0.0, "hours": [2.0, 5.0]},
+}
+## Chance weights for what comes after each weather (no weather follows itself).
+const WEATHER_NEXT := {
+	"clear":      {"overcast": 5, "rain": 1, "dust_storm": 2},
+	"overcast":   {"clear": 3, "rain": 3, "dust_storm": 2},
+	"rain":       {"clear": 2, "overcast": 4, "dust_storm": 1},
+	"dust_storm": {"clear": 2, "overcast": 4, "rain": 2},
+}
+const WEATHER_FADE := 0.5
+const RAIN_COLLECT := 4.0           # litres per game hour into the water tank during rain
+
 # --- Saving
 const SAVE_PATH := "user://savegame.json"
 const SAVE_VERSION := 1
@@ -62,6 +83,7 @@ const SAVED_VARS := [
 	"wind_angle", "wind_strength", "raid_heat", "raid_pending", "door_hp", "raids_seen",
 	"camp_found", "trader_heard_at", "skills", "manuals_read", "door_max_hp", "worn",
 	"injuries", "antibiotics_left", "next_wound_id",
+	"weather", "weather_left", "weather_total", "forecast",
 ]
 const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine", "med_cabinet"]
 
@@ -143,6 +165,10 @@ var manuals_read: Array             # manual item ids you've read
 var door_max_hp: float              # raised by crafted plating
 var camp_found: bool                # the raider camp shows on the map once you've seen it
 var trader_heard_at: String         # last stop the trader announced on the radio
+var weather: String                 # see WEATHERS (GDD §8.4)
+var weather_left: float             # game hours until the forecast weather rolls in
+var weather_total: float            # game hours this weather lasts in all (for the fade in/out)
+var forecast: String                # what the radio says comes next
 
 # Session (not saved)
 var booted := false                 # title screen shown once per launch
@@ -199,6 +225,10 @@ func reset() -> void:
 	raids_seen = 0
 	camp_found = false
 	trader_heard_at = ""
+	weather = "overcast"
+	weather_total = 8.0
+	weather_left = 8.0
+	forecast = "clear"
 	fuel = 14.0
 	parts = {}
 	for m in MDB.MACHINES:
@@ -451,6 +481,7 @@ func _simulate(h: float) -> void:
 			_warn_bunker("part_" + m + pid, float(parts[m][pid]) < 25.0, "%s: %s is badly worn." % [MDB.MACHINES[m]["name"], pn.to_lower()])
 
 	_update_signature()
+	_simulate_weather(h)
 	_simulate_wind(h)
 	_simulate_raid_heat(h)
 
@@ -650,6 +681,18 @@ func ghoul_wound(part := "") -> void:
 	else:
 		add_injury("deep", part)
 
+## An ash hound's teeth: torn, bitten, now and then a deep gash. They go for the legs.
+func hound_wound(part := "") -> void:
+	var r := randf()
+	if r < 0.3:
+		add_injury("scratch", part)
+	elif r < 0.65:
+		add_injury("laceration", part)
+	elif r < 0.92:
+		add_injury("bite", part)
+	else:
+		add_injury("deep", part)
+
 ## A raider's bullet: a graze or a real gunshot wound, often with the bullet still in.
 func gunshot_wound(part := "") -> void:
 	if randf() < 0.3:
@@ -722,7 +765,13 @@ func take_hit(kind: String) -> String:
 	var roll := randf()
 	var head_share := 0.2 if kind == "claw" else 0.1        # ghouls go for the face
 	var part := ""
-	if roll < head_share:
+	if kind == "bite":                                       # hounds go for the legs
+		head_share = 0.03
+		if roll > 0.25:
+			roll = 0.99 if randf() < 0.75 else roll
+	if kind == "bite" and roll >= 0.99:
+		part = ["left_leg", "right_leg"][randi() % 2]
+	elif roll < head_share:
 		part = "head"
 	elif roll < head_share + 0.3:
 		part = "torso"
@@ -1275,7 +1324,7 @@ func surface_conditions(pos: Vector3) -> Vector2:
 	## Returns Vector2(rad mSv/h, dust multiplier) at a surface position.
 	var rad := BACKGROUND_RAD
 	# Wind: stronger wind lifts more ash, and blows each hot zone's plume downwind
-	var dust := OUTDOOR_DUST * (0.6 + 0.8 * wind_strength)
+	var dust := OUTDOOR_DUST * (0.6 + 0.8 * wind_strength) * weather_factor("dust")
 	var wv := wind_vec()
 	for z in hazard_zones:
 		var r: float = float(z["r"]) * (1.0 + 0.4 * wind_strength)
@@ -1302,16 +1351,19 @@ func surface_tick(delta: float, rad: float, dust: float, exertion: float, mask_o
 	_warn("filter25", mask_filter <= 0.25, "Mask filter at 25%. Think about turning back.")
 	_warn("filter0", mask_filter <= 0.0, "FILTER SPENT. You're breathing raw fallout. Swap filters (F) or get below.")
 
-	dose_rate = rad * (1.0 - INHALED_FRACTION * (1.0 - leak)) + rad * SKIN_FRACTION * (1.0 - suit_seal()) \
+	# Fallout rain soaks through anything that doesn't seal (indoors you're out of it)
+	var wet := 0.0 if indoors else weather_factor("skin")
+	dose_rate = rad * (1.0 - INHALED_FRACTION * (1.0 - leak)) + rad * SKIN_FRACTION * (1.0 - suit_seal()) * (1.0 + wet * 2.0) \
 		+ carried_contamination() * 0.5
+	_warn("soaked", wet > 0.5 and suit_seal() < 0.9, "The rain is soaking fallout through your clothes.")
 
-	# Carried items pick up fallout; porous ones three times faster.
+	# Carried items pick up fallout; porous ones three times faster (and soak it up in rain).
 	var pick := rad / 40.0 * delta * 0.01
 	var shielded := lead_shielded()
 	for it in inventory:
 		if shielded.has(it):
 			continue
-		var m := 3.0 if is_porous(it) else 1.0
+		var m := (3.0 + wet * 3.0) if is_porous(it) else 1.0 + wet
 		it["contam"] = minf(float(it["contam"]) + pick * m, 1.0)
 
 	if leak > 0.05:
@@ -1464,6 +1516,91 @@ func wind_text() -> String:
 func _simulate_wind(h: float) -> void:
 	wind_angle += randf_range(-0.5, 0.5) * h
 	wind_strength = clampf(wind_strength + randf_range(-0.25, 0.25) * h, 0.05, 1.0)
+	if weather == "dust_storm":
+		wind_strength = maxf(wind_strength, lerpf(wind_strength, 0.9, weather_strength()))
+	elif weather == "clear":
+		wind_strength = minf(wind_strength, 0.5)    # clear days are calm days
+
+# ---------------------------------------------------------------- weather (GDD §8.4)
+
+## 0..1: how far into the current weather we are (fades in and out at both ends).
+func weather_strength() -> float:
+	var elapsed := weather_total - weather_left
+	return clampf(minf(elapsed, weather_left) / WEATHER_FADE, 0.0, 1.0)
+
+## One of the WEATHERS factors, faded toward 1.0 (neutral) at the start and end of a spell.
+func weather_factor(key: String) -> float:
+	var f := float(WEATHERS[weather][key])
+	if key == "skin":
+		return f * weather_strength()
+	return lerpf(1.0, f, weather_strength())
+
+func weather_name(w := "") -> String:
+	return String(WEATHERS[w if w != "" else weather]["name"])
+
+## Starts `w` now for `hours` (tests, and the natural roll-over below).
+func set_weather(w: String, hours := -1.0) -> void:
+	weather = w
+	if hours < 0.0:
+		var span: Array = WEATHERS[w]["hours"]
+		hours = randf_range(float(span[0]), float(span[1]))
+	weather_total = hours
+	weather_left = hours
+	forecast = _roll_forecast(w)
+	_warned.erase("weather_soon")
+
+func _roll_forecast(after: String) -> String:
+	var opts: Dictionary = WEATHER_NEXT[after]
+	var total := 0
+	for k in opts:
+		total += int(opts[k])
+	var r := randi_range(1, total)
+	for k in opts:
+		r -= int(opts[k])
+		if r <= 0:
+			return k
+	return "overcast"
+
+## What the radio weather report says right now.
+func weather_report() -> String:
+	return "%s, about %d h more. Then: %s." % [weather_name(), int(ceil(weather_left)), weather_name(forecast).to_lower()]
+
+func _simulate_weather(h: float) -> void:
+	weather_left -= h
+	if weather_left <= 0.0:
+		var was := weather
+		set_weather(forecast)
+		_weather_news(was)
+	elif weather_left < 1.0 and (forecast == "dust_storm" or forecast == "rain"):
+		_weather_say("weather_soon", true, {"dust_storm": "Weather: a dust storm is coming in within the hour. Get under a roof or get below.",
+			"rain": "Weather: fallout rain within the hour. It soaks through cloth — seal up or stay in."}[forecast])
+	# Rain runs off the blockhouse roof into the collector (the water system purifies it)
+	if weather == "rain" and water < WATER_TANK_MAX:
+		water = minf(water + RAIN_COLLECT * weather_strength() * h, WATER_TANK_MAX)
+		_weather_say("rain_tank", true, "Rain is running into the collector. The water tank is filling.")
+
+func _weather_news(was: String) -> void:
+	var text: String = {
+		"clear": "Weather: the sky clears and the wind drops. Safest air — but your exhaust shows for miles.",
+		"overcast": "Weather: low grey cloud. Nothing much.",
+		"rain": "Weather: fallout rain. The air is cleaner, but anything that soaks it up gets hot.",
+		"dust_storm": "Weather: DUST STORM. Filters clog fast and you can't see ten metres. Nobody will see you either.",
+	}[weather]
+	if was == "dust_storm":
+		text += " The storm has blown over."
+	_warned.erase("rain_tank")
+	_weather_say("weather_now_" + weather, true, text)
+	_warned.erase("weather_now_" + weather)
+
+## Weather news only reaches you in the bunker or over the radio (not saved as a missed alert).
+func _weather_say(key: String, cond: bool, text: String) -> void:
+	if not cond or _warned.get(key, false):
+		return
+	_warned[key] = true
+	if zone == "bunker":
+		say(text)
+	elif has_radio():
+		say("[RADIO] " + text)
 
 ## Daytime exhaust is visible for kilometres; lights at night leak out of the blockhouse.
 func _simulate_raid_heat(h: float) -> void:
@@ -1476,6 +1613,7 @@ func _simulate_raid_heat(h: float) -> void:
 			heat *= 1.4
 	if circuit_on("lights") and is_night():
 		heat += 1.5
+	heat *= weather_factor("heat")                  # a storm hides the plume, a calm clear day shows it off
 	if heat == 0.0:
 		raid_heat = maxf(raid_heat - 1.0 * h, 0.0)
 	else:
@@ -1904,6 +2042,7 @@ func status_report() -> String:
 				worst_name = "%s (%s)" % [String(MDB.MACHINES[m]["parts"][pid]["name"]), String(MDB.MACHINES[m]["name"]).to_lower()]
 	lines.append("Most worn   %s %d %%" % [worst_name, int(worst)])
 	lines.append("Signature   %s" % ["LOW", "MEDIUM", "HIGH"][clampi(int(signature * 3.0), 0, 2)])
+	lines.append("Weather     %s" % weather_report())
 	lines.append("Pantry      %d rations" % food_stock)
 	lines.append("Living area contamination  %.2f" % bunker_contam)
 	lines.append("Storage locker %d items | Quarantine %d items" % [locker.size(), quarantine.size()])

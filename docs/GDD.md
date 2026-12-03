@@ -17,6 +17,7 @@
 | v0.3 | **Companions can die** (store-visible toggle) | §20.2 |
 | v0.3 | **Platform: PC / Steam** | Controller and Steam Deck become post-launch nice-to-haves (§14.4) |
 | v0.3 | **Phase 0 prototype started** | `README.md`, `docs/specs/expedition_loop.md` |
+| v0.3 | **Weather + ash hounds in the prototype** | `scripts/game.gd` (weather), `scripts/hound.gd`; README |
 
 ---
 

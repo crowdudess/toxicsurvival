@@ -149,6 +149,9 @@ func _run() -> void:
 	for gg in main.ghouls:
 		gg.global_position = Vector3(100, 0.1, 100)
 		gg.home = gg.global_position
+	for h in main.hounds:                               # and the hound packs
+		h.set_physics_process(false)
+		h.global_position = Vector3(-150, 0.1, 150)
 	var g = main.ghouls[0]
 	g.hp = 9999.0
 	g.global_position = main.player.global_position + Vector3(0, 0, 1.0)

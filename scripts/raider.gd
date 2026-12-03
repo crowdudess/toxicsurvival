@@ -399,7 +399,7 @@ func _shoot_ghoul(dist: float) -> void:
 ## Who this raider notices right now: the player has priority, else the nearest ghoul in range.
 func _spot(night: bool):
 	if Game.zone == "surface" and not Game.dead:
-		var sight := SIGHT_NIGHT if night and not Game.flashlight_lit() else SIGHT_DAY
+		var sight := (SIGHT_NIGHT if night and not Game.flashlight_lit() else SIGHT_DAY) * Game.weather_factor("sight")   # a dust storm is cover
 		var d := global_position.distance_to(target.global_position)
 		if d < 3.0 or (d < sight and _can_see(target)):
 			return target

@@ -45,6 +45,9 @@ func _run() -> void:
 	for g in main.ghouls:
 		g.global_position = Vector3(100, 0.1, 100)
 		g.home = g.global_position
+	for h in main.hounds:                               # and the hound packs
+		h.set_physics_process(false)
+		h.global_position = Vector3(-150, 0.1, 150)
 	game.inventory.clear()
 
 	# ---------- sprinting drains, resting recovers

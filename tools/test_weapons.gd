@@ -78,6 +78,9 @@ func _run() -> void:
 	for g in main.ghouls:
 		if g != main.ghouls[0]:
 			g.global_position = Vector3(100, 0.1, 100)
+	for h in main.hounds:                               # and the hound packs
+		h.set_physics_process(false)
+		h.global_position = Vector3(-150, 0.1, 150)
 	game.inventory.clear()
 
 	# ---------- data: every gun is fully described

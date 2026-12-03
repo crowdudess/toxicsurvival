@@ -29,6 +29,7 @@ var _bleed_chip: PanelContainer
 var _infect_chip: PanelContainer
 var _fracture_chip: PanelContainer
 var _wind_chip: PanelContainer
+var _weather_chip: PanelContainer
 
 # Status card
 var _clock: Label
@@ -155,6 +156,8 @@ func _build_status(root: Control) -> void:
 	chips.add_child(_power_chip)
 	_wind_chip = UI.chip("WIND", UI.TEXT)
 	chips.add_child(_wind_chip)
+	_weather_chip = UI.chip("WEATHER", UI.TEXT)
+	chips.add_child(_weather_chip)
 
 
 func _build_log(root: Control) -> void:
@@ -469,6 +472,11 @@ func _process(_delta: float) -> void:
 	UI.set_chip(_power_chip, "POWER ON" if Game.power_on else "POWER OFF", UI.GREEN if Game.power_on else UI.RED)
 	UI.set_chip(_wind_chip, "WIND " + Game.wind_text(), UI.YELLOW if Game.wind_strength > 0.65 else UI.TEXT)
 	_wind_chip.visible = surface
+	var wcol: Color = {"dust_storm": UI.RED, "rain": UI.YELLOW}.get(Game.weather, UI.TEXT)
+	var wtext: String = Game.weather_name().to_upper()
+	if Game.has_radio() or not surface:
+		wtext += "  →  " + Game.weather_name(Game.forecast).to_upper() + " IN %dh" % int(ceil(Game.weather_left))
+	UI.set_chip(_weather_chip, wtext, wcol)
 
 	# Dosimeter
 	var rate: float = Game.dose_rate

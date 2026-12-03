@@ -202,7 +202,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_shriek_cd = maxf(_shriek_cd - delta, 0.0)
 	var night := Game.is_night()
-	var sight := SIGHT_NIGHT if night else SIGHT_DAY
+	var sight := (SIGHT_NIGHT if night else SIGHT_DAY) * Game.weather_factor("sight")
 	var past_leash := global_position.distance_to(home) > LEASH
 
 	# Pick what to hunt: the player or a raider, whichever is closest and noticed.

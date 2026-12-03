@@ -9,6 +9,7 @@ const Hud = preload("res://scripts/ui/hud.gd")
 const Reticle = preload("res://scripts/ui/reticle.gd")
 const Geiger = preload("res://scripts/geiger.gd")
 const Ghoul = preload("res://scripts/ghoul.gd")
+const Hound = preload("res://scripts/hound.gd")
 const Raider = preload("res://scripts/raider.gd")
 const Trader = preload("res://scripts/trader.gd")
 const DB = preload("res://scripts/item_db.gd")
@@ -23,6 +24,12 @@ const GHOUL_SPOTS := [
 	Vector3(-74, 0.1, 54), Vector3(-93, 0.1, 72), Vector3(88, 0.1, -14),
 	# police station
 	Vector3(4, 0.1, 21),
+]
+## Ash-hound dens (GDD §9.3): open ground at the edges of the map, where packs roam.
+const HOUND_PACKS := [
+	{"den": Vector3(-52, 0.1, 62), "size": 3},     # fields east of the farm
+	{"den": Vector3(48, 0.1, -42), "size": 4},     # scrub south-west of the red forest
+	{"den": Vector3(62, 0.1, 40), "size": 3},      # waste ground south-east of town
 ]
 ## Camp guards stand around the fire; the patrol starts on the camp road.
 const GUARD_OFFSETS := [Vector3(-4, 0.1, 1), Vector3(4, 0.1, 3), Vector3(1, 0.1, -2)]
@@ -70,6 +77,7 @@ var _decon_hold := 0.0                              # keeps the automatic door o
 var _locked_warned := false
 var _brightness := 1.0
 var ghouls: Array = []
+var hounds: Array = []
 var raiders: Array = []                              # fixed raiders (guards + patrol), saved by index
 var raid_party: Array = []                           # spawned for a raid, not saved
 var trader
@@ -99,6 +107,7 @@ var _hand_kind := "?"
 var _hand_raised := true
 var _bloom := 0.0                                    # extra spread (deg) built up by sustained fire
 var _filter_on := true
+var _rain: CPUParticles3D
 
 
 func _ready() -> void:
@@ -123,6 +132,7 @@ func _ready() -> void:
 	_shower = b["shower"]
 	_spawn_player()
 	_spawn_ghouls()
+	_spawn_hounds()
 	_spawn_raiders()
 	_spawn_trader()
 	_setup_camera()
@@ -224,6 +234,30 @@ func _setup_environment() -> void:
 	_ash.mesh = q
 	add_child(_ash)
 
+	# Fallout rain: thin grey streaks around the player (only while it rains and you're outside)
+	_rain = CPUParticles3D.new()
+	_rain.amount = 900
+	_rain.lifetime = 0.9
+	_rain.emitting = false
+	_rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_rain.emission_box_extents = Vector3(20, 0.1, 20)
+	_rain.direction = Vector3(0, -1, 0)
+	_rain.spread = 3.0
+	_rain.initial_velocity_min = 13.0
+	_rain.initial_velocity_max = 16.0
+	_rain.gravity = Vector3.ZERO
+	var rq := BoxMesh.new()
+	rq.size = Vector3(0.025, 0.55, 0.025)
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.albedo_color = Color(0.70, 0.74, 0.72, 0.45)
+	rq.material = rm
+	_rain.mesh = rq
+	add_child(_rain)
+	_env_surface.fog_light_color = Color(0.48, 0.40, 0.30)
+	_env_surface.fog_sun_scatter = 0.0
+
 
 func _spawn_player() -> void:
 	player = Player.new()
@@ -313,6 +347,22 @@ func _spawn_ghouls() -> void:
 		ghouls.append(g)
 
 
+func _spawn_hounds() -> void:
+	for pk in HOUND_PACKS:
+		var pack: Array = []
+		for i in int(pk["size"]):
+			var h := Hound.new()
+			h.target = player
+			h.home = pk["den"]
+			h.pack = pack
+			var a := TAU * i / float(pk["size"])
+			h.position = pk["den"] + Vector3(cos(a), 0, sin(a)) * 1.5
+			h.died.connect(_on_hound_died)
+			add_child(h)
+			pack.append(h)
+			hounds.append(h)
+
+
 func _setup_camera() -> void:
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -371,7 +421,8 @@ func _update_vision() -> void:
 	_vis_tex.update(_vis_img)
 
 	if Game.zone == "surface":
-		_view_dist = lerpf(8.0, 34.0, _daylight)
+		_view_dist = lerpf(8.0, 34.0, _daylight) * Game.weather_factor("view")
+		_view_dist = maxf(_view_dist, 5.0)
 	else:
 		_view_dist = 34.0 if Game.circuit_on("lights") else 6.0
 	_vision_mat.set_shader_parameter("player_pos", p)
@@ -381,7 +432,7 @@ func _update_vision() -> void:
 	_vision_mat.set_shader_parameter("strength", 0.72 if _fog_on else 0.0)
 
 	# Creatures you can't see aren't drawn (you still hear them)
-	for n in ghouls + raiders + raid_party + [trader]:
+	for n in ghouls + hounds + raiders + raid_party + [trader]:
 		if is_instance_valid(n) and not n.get("gone"):
 			n.visible = sees(n.global_position)
 
@@ -420,6 +471,7 @@ func _process(delta: float) -> void:
 	_update_decon(delta)
 	_update_roofs()
 	_update_daylight()
+	_update_weather()
 	_update_flashlight(delta)
 	_update_sound(delta)
 	_update_noise(delta)
@@ -785,9 +837,16 @@ func _update_hand() -> void:
 func _noise(pos: Vector3, radius: float) -> void:
 	if Game.zone != "surface":
 		return
-	for g in ghouls + raiders:
+	for g in ghouls + raiders + hounds:
 		if not g.dead and g.global_position.distance_to(pos) < radius:
 			g.hear(pos)
+	# Gunshots (and other very loud noises) send nearby hounds running
+	if radius >= 20.0:
+		var scare_r := radius * 0.5
+		for h in hounds:
+			var d: float = h.global_position.distance_to(pos)
+			if not h.dead and d < scare_r:
+				h.scare(pos, 30.0 + 70.0 * (1.0 - d / scare_r))
 
 
 ## At night the bunker's signature (exhaust, engine noise, light up the stairwell) draws ghouls
@@ -813,6 +872,7 @@ func _update_noise(delta: float) -> void:
 	var enc := Game.encumbrance()
 	if enc == "Heavy" or enc == "Overloaded":
 		r += 2.5
+	r *= Game.weather_factor("noise")                 # rain and wind drown out your footsteps
 	_noise(player.global_position, r)
 
 
@@ -835,6 +895,15 @@ func _on_ghoul_died(g: Node3D) -> void:
 	for id in DB.roll("ghoul", randi_range(0, 2), builder.rng):
 		items.append(Game.make_item(id, randf_range(0.55, 0.9)))
 	_make_pile("Ghoul remains", g.global_position + Vector3(0, 0.3, 0), items, false)
+
+
+func _on_hound_died(h: Node3D) -> void:
+	if _near_player(h, 40.0):
+		Game.say("The hound yelps and goes still.")
+	var items: Array = []
+	for id in DB.roll("hound", randi_range(1, 2), builder.rng):
+		items.append(Game.make_item(id, randf_range(0.2, 0.5)))
+	_make_pile("Hound carcass", h.global_position + Vector3(0, 0.3, 0), items, false)
 
 
 ## A lootable pile on the ground (dropped items, ghoul remains). Saved and removed when empty.
@@ -873,6 +942,32 @@ func _update_daylight() -> void:
 	_env_surface.background_color = Color(0.02, 0.03, 0.06).lerp(Color(0.30, 0.31, 0.29), d)
 	if Game.zone == "surface":
 		_post.set_shader_parameter("tint", Vector3(0.85, 0.92, 1.08).lerp(Vector3(0.97, 1.0, 0.98), d))
+
+
+## Weather on screen (GDD §8.4): dims the sun, tints the image, rain streaks, a brown storm haze.
+## Runs after _update_daylight, which resets the values it scales each frame.
+func _update_weather() -> void:
+	var surface := Game.zone == "surface"
+	var k := Game.weather_strength()
+	var storm := k if Game.weather == "dust_storm" else 0.0
+	var rain := k if Game.weather == "rain" else 0.0
+	var cloud := k if Game.weather == "overcast" else 0.0
+	var dim := 1.0 - 0.65 * storm - 0.45 * rain - 0.2 * cloud
+	_sun.light_energy *= dim
+	_env_surface.ambient_light_energy *= 1.0 - 0.25 * rain
+	_env_surface.background_color = _env_surface.background_color.lerp(Color(0.42, 0.34, 0.24) * maxf(_daylight, 0.25), storm * 0.8)
+	_env_surface.fog_enabled = storm > 0.02 or rain > 0.02
+	_env_surface.fog_light_color = Color(0.48, 0.40, 0.30).lerp(Color(0.32, 0.35, 0.36), rain / maxf(storm + rain, 0.001)) * maxf(_daylight, 0.2)
+	_env_surface.fog_density = 0.03 * storm + 0.008 * rain
+	if surface:
+		var tint: Vector3 = _post.get_shader_parameter("tint")
+		tint = tint.lerp(Vector3(1.12, 0.96, 0.74), storm * 0.7).lerp(Vector3(0.90, 0.96, 1.04), rain * 0.6)
+		_post.set_shader_parameter("tint", tint)
+	_rain.emitting = surface and rain > 0.1 and not Game.indoors
+	_rain.global_position = player.global_position + Vector3(0, 9, 0)
+	# Storm: the ash is driven sideways, hard
+	_ash.initial_velocity_min = 0.6 + 7.0 * storm
+	_ash.initial_velocity_max = 1.2 + 10.0 * storm
 
 
 func _update_flashlight(delta: float) -> void:
@@ -926,6 +1021,12 @@ func _update_sound(_delta: float) -> void:
 	Sfx.set_loop("generator_loop", not surface and Game.gen_running, gen_pos, -2.0,
 		1.0 if Game.part("generator", "bearing") >= 25.0 else 1.12)
 	Sfx.set_loop("shower_loop", _shower_left > 0.0, null, -6.0)
+	# Weather: rain drumming (muffled under a roof), wind howling in a storm or a strong gale
+	var k := Game.weather_strength()
+	var muffle := -8.0 if Game.indoors else 0.0
+	Sfx.set_loop("rain_loop", surface and Game.weather == "rain" and k > 0.05, null, -14.0 + 8.0 * k + muffle)
+	var gale := maxf(k if Game.weather == "dust_storm" else 0.0, clampf((Game.wind_strength - 0.6) * 2.0, 0.0, 0.6))
+	Sfx.set_loop("wind_loop", surface and gale > 0.05, null, -18.0 + 14.0 * gale + muffle, 0.85 + 0.3 * gale)
 
 
 # ---------------------------------------------------------------- navigation
@@ -970,6 +1071,9 @@ func _world_snapshot() -> Dictionary:
 	var ghoul_states: Array = []
 	for g in ghouls:
 		ghoul_states.append({"dead": g.dead, "pos": _v3(g.global_position), "hp": g.hp})
+	var hound_states: Array = []
+	for h in hounds:
+		hound_states.append({"dead": h.dead, "pos": _v3(h.global_position), "hp": h.hp})
 	var piles: Array = []
 	for p in get_tree().get_nodes_in_group("pile"):
 		if not p.items.is_empty():
@@ -982,6 +1086,7 @@ func _world_snapshot() -> Dictionary:
 		"door_open": _door_open,
 		"containers": containers,
 		"ghouls": ghoul_states,
+		"hounds": hound_states,
 		"piles": piles,
 		"raiders": raider_states,
 		"trader": {
@@ -1006,11 +1111,18 @@ func _apply_world(w: Dictionary) -> void:
 		g.hp = float(gs[i]["hp"])
 		if bool(gs[i]["dead"]):
 			g.lie_dead()
+	var hs: Array = w.get("hounds", [])
+	for i in mini(hs.size(), hounds.size()):
+		var h = hounds[i]
+		h.global_position = _to_v3(hs[i]["pos"])
+		h.hp = float(hs[i]["hp"])
+		if bool(hs[i]["dead"]):
+			h.lie_dead()
 	for p in w.get("piles", []):
 		var items: Array = []
 		for it in p["items"]:
 			items.append(Game.make_item(String(it["id"]), float(it["contam"])))
-		_make_pile(String(p["name"]), _to_v3(p["pos"]), items, String(p["name"]) != "Ghoul remains")
+		_make_pile(String(p["name"]), _to_v3(p["pos"]), items, not String(p["name"]) in ["Ghoul remains", "Hound carcass"])
 	var rs: Array = w.get("raiders", [])
 	for i in mini(rs.size(), raiders.size()):
 		raiders[i].global_position = _to_v3(rs[i]["pos"])
@@ -1453,6 +1565,7 @@ func _enter_zone(zone: String, pos: Vector3) -> void:
 	_moon.visible = surface
 	_ash.visible = surface
 	_ash.emitting = surface
+	_rain.visible = surface
 	_post.set_shader_parameter("tint", Vector3(0.97, 1.0, 0.98) if surface else Vector3(1.03, 0.99, 0.94))
 	_post.set_shader_parameter("desaturate", 0.25 if surface else 0.05)
 	camera.global_position = _cam_target()

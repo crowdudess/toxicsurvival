@@ -249,6 +249,46 @@ def reload_sound():
     return x
 
 
+def hound_bark():
+    """Two rough barks: a short pitched burst, gravelly with noise."""
+    out = []
+    for f0, d in ((330, 0.16), (300, 0.2)):
+        tt = t(d)
+        f = f0 * (1.0 + 0.5 * np.exp(-tt / 0.03)) * (1.0 - 0.25 * tt / d)
+        tone = np.sin(2 * math.pi * np.cumsum(f) / SR)
+        tone += 0.5 * np.sin(2 * math.pi * np.cumsum(f * 2.02) / SR)
+        rasp = biquad(noise(d), "bandpass", 900, 0.9) * 0.9
+        out.append(np.tanh((tone + rasp) * 2.5) * env_ad(d, 0.008, d * 0.6))
+        out.append(np.zeros(int(SR * 0.09)))
+    return reverb(np.concatenate(out), 0.5, 0.2, 2500)
+
+
+def _loopify(x, fade=0.08):
+    n = int(SR * fade)
+    x[-n:] = x[-n:] * np.linspace(1, 0, n) + x[:n] * np.linspace(0, 1, n)
+    return x
+
+
+def rain_loop():
+    d = 3.0
+    hiss = biquad(noise(d), "lowpass", 5000) * 0.5 + biquad(noise(d), "bandpass", 700, 0.6) * 0.3
+    drops = np.zeros(int(SR * d))
+    for _ in range(420):
+        s = rng.integers(0, len(drops) - 300)
+        drop = biquad(rng.uniform(-1.0, 1.0, 260), "bandpass", rng.uniform(900, 3500), 5) * np.exp(-np.arange(260) / 50)
+        drops[s:s + 260] += drop * rng.uniform(0.3, 1.0)
+    return _loopify(hiss + drops * 0.6)
+
+
+def wind_loop():
+    d = 4.0
+    tt = t(d)
+    base = noise(d)
+    gust = 0.55 + 0.45 * np.sin(2 * math.pi * tt / d) * np.sin(2 * math.pi * 3 * tt / d)
+    howl = biquad(base, "bandpass", 420, 4.0) * 1.6 + biquad(noise(d), "lowpass", 600) * 0.8
+    return _loopify(howl * gust)
+
+
 if __name__ == "__main__":
     save("step_concrete", step_concrete(), 0.6)
     save("step_ash", step_ash(), 0.6)
@@ -265,3 +305,6 @@ if __name__ == "__main__":
     save("click", click(), 0.6)
     save("pickup", pickup(), 0.6)
     save("reload", reload_sound(), 0.7)
+    save("hound_bark", hound_bark(), 0.8)
+    save("rain_loop", rain_loop(), 0.6)
+    save("wind_loop", wind_loop(), 0.7)

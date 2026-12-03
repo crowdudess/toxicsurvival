@@ -7,6 +7,7 @@ extends Node
 const NAMES := [
 	"step_concrete", "step_ash", "breath_loop", "door_grind", "door_clunk", "generator_loop",
 	"ghoul_shriek", "hit", "gunshot", "swing", "shower_loop", "decon_door", "click", "pickup", "reload",
+	"hound_bark", "rain_loop", "wind_loop",
 ]
 
 var _streams := {}
@@ -33,7 +34,7 @@ func _process(_delta: float) -> void:
 
 
 ## One-shot. `pos` = world position for 3D sound, or leave it out for a flat (UI/player) sound.
-func play(sound: String, pos = null, volume_db := 0.0, pitch_jitter := 0.08) -> void:
+func play(sound: String, pos = null, volume_db := 0.0, pitch_jitter := 0.08, pitch := 1.0) -> void:
 	if not _streams.has(sound):
 		return
 	var p: Node
@@ -41,7 +42,7 @@ func play(sound: String, pos = null, volume_db := 0.0, pitch_jitter := 0.08) -> 
 		var p2 := AudioStreamPlayer.new()
 		p2.stream = _streams[sound]
 		p2.volume_db = volume_db
-		p2.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
+		p2.pitch_scale = pitch + randf_range(-pitch_jitter, pitch_jitter)
 		p = p2
 	else:
 		var p3 := AudioStreamPlayer3D.new()
@@ -49,7 +50,7 @@ func play(sound: String, pos = null, volume_db := 0.0, pitch_jitter := 0.08) -> 
 		p3.volume_db = volume_db
 		p3.unit_size = 8.0
 		p3.max_distance = 60.0
-		p3.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
+		p3.pitch_scale = pitch + randf_range(-pitch_jitter, pitch_jitter)
 		p = p3
 	add_child(p)
 	if p is AudioStreamPlayer3D:

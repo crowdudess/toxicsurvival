@@ -30,6 +30,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_injuries.gd`: wounds, bleeding, infection, bullets, fractures, medical bay
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_crafting.gd`: recipes, workbench, manuals, skills, improvised parts, gear
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_world_npcs.gd`: wind, trader route and barter, raider combat, a full raid
+- `godot --headless --path . --fixed-fps 60 -s res://tools/test_weather_hounds.gd`: weather effects, forecasts and radio, rain collector, save; hound scent on the wind, pack chase, bites, fear of gunshots, carcasses, save
 
 **Controls**
 
@@ -63,6 +64,19 @@ Everything is built from code with primitive shapes. There is no imported art ye
 5. Press E on any machine to inspect it: tank gauges, every part's condition (green → red) and hours left, and Replace buttons for spares you carry. Keep the **generator** fuelled (stop it to change parts), watch the **battery bank**, use the **breaker panel** to stretch the battery, fill the **water system** and stock the **pantry**. Take the **radio** from the locker so you hear bunker alerts outside.
 6. The generator runs dry around day 2 if you ignore it. Watch what fails after that.
 
+**Weather** (HUD chip; the forecast shows in the bunker, on the status board, and over the radio if you carry one)
+- **Clear and calm**: the cleanest air, but the generator's exhaust plume is easy to see (raid heat ×1.35).
+- **Overcast**: neutral. Visibility is a little lower.
+- **Fallout rain**: the air is cleaner (dust ×0.45), but fallout soaks through anything that doesn't seal: more skin dose, and cloth and filters pick up contamination twice as fast. It muffles footsteps, washes out your scent and fills the water tank through the rain collector.
+- **Dust storm**: filters clog 2.6× faster and you see about 7 m. Ghouls, raiders and hounds see less than half as far, and the storm hides the bunker's plume. It's the time to slip past the raider camp, if your filters can take it.
+- Weather builds up and dies down over half an hour. The radio warns an hour before rain or a storm.
+
+**Ash hounds** (three packs on the open ground at the map's edges)
+- They hunt by **scent carried on the wind**: downwind of you they smell you from up to ~35 m, upwind only from 8 m. Walls don't block a smell, and rain washes your scent out.
+- One hound that finds you brings the pack. They run faster than you sprint, bite (mostly the legs), break off, circle and come again. Two at your feet can drag a tired body down.
+- They're cowards: a **gunshot** close by scatters the pack, and killing one or badly hurting it sends the rest running. They come back when their nerve returns. Footsteps and swings don't scare them.
+- A carcass gives **hound meat**: food, but contaminated. Wash it in the decon station first.
+
 ## Project layout
 
 ```
@@ -76,6 +90,7 @@ scripts/world_builder.gd  procedural grey-box bunker + surface
 scripts/player.gd         movement, timed actions
 scripts/interactable.gd   anything usable with E
 scripts/ghoul.gd          ghoul AI: wander / investigate noise / chase / attack, navmesh pathing
+scripts/hound.gd          ash-hound pack AI: scent on the wind, pack alert, hit-and-run bites, fear and flight
 scripts/raider.gd         raider AI: guard / patrol / raid, ranged combat, flee
 scripts/trader.gd         wandering trader: route, radio announcements, stock
 scripts/sfx.gd            autoload: sound effects (placeholders from tools/synth_sounds.py)
