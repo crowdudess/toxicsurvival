@@ -38,7 +38,7 @@ func _run() -> void:
 		game.mask_filter = 1.0
 		g2.stagger(1.0)
 		await process_frame
-	main.aim_level = 0.8
+	main.aim_level = 0.6
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://docs/screenshots/27_aiming_knockdown.png"))
 	print("saved")
