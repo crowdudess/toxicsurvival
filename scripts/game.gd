@@ -27,6 +27,7 @@ const INDOOR_RAD_FACTOR := 0.6      # ...and the walls shield some radiation
 const INHALED_FRACTION := 0.65      # share of surface dose that a working mask blocks
 const BACKGROUND_RAD := 1.5         # mSv per game hour on the open surface
 const RAW_AIR_DAMAGE := 0.03        # health per real second per dust point without a working mask
+const SKIN_FRACTION := 0.2          # extra surface dose from fallout on skin when nothing seals it out
 
 # --- Contamination
 const CLEAN_THRESHOLD := 0.05
@@ -59,7 +60,7 @@ const SAVED_VARS := [
 	"fuel", "co2", "water", "food_stock", "bunker_contam", "world_seed",
 	"parts", "battery", "breakers", "gen_enabled", "missed_alerts",
 	"wind_angle", "wind_strength", "raid_heat", "raid_pending", "door_hp", "raids_seen",
-	"camp_found", "trader_heard_at", "skills", "manuals_read", "door_max_hp",
+	"camp_found", "trader_heard_at", "skills", "manuals_read", "door_max_hp", "worn",
 	"injuries", "antibiotics_left", "next_wound_id",
 ]
 const SAVED_ARRAYS := ["inventory", "locker", "chest", "quarantine", "med_cabinet"]
@@ -85,6 +86,7 @@ var dead: bool
 
 # Player
 var health: float
+var worn := {}                       # slot ("mask"/"outfit") -> item dict, {} when bare
 var stamina := 100.0                 # endurance (Zomboid-style): sprinting and fighting burn it
 var _stamina_lvl := 0
 var _sprint_locked := false
@@ -160,6 +162,7 @@ func reset() -> void:
 	zone = "bunker"
 	dead = false
 	health = 100.0
+	worn = {"mask": make_item("gas_mask"), "outfit": make_item("nbc_suit")}
 	stamina = 100.0
 	_stamina_lvl = 0
 	_sprint_locked = false
@@ -278,7 +281,11 @@ func _setup_input() -> void:
 # ---------------------------------------------------------------- items
 
 func make_item(id: String, contam := 0.0) -> Dictionary:
-	return {"id": id, "contam": clampf(contam, 0.0, 1.0)}
+	var it := {"id": id, "contam": clampf(contam, 0.0, 1.0)}
+	if String(DB.ITEMS[id]["kind"]) == "wear":
+		it["cond"] = 100.0
+		it["holes"] = 0
+	return it
 
 func info(item: Dictionary) -> Dictionary:
 	return DB.ITEMS[item["id"]]
@@ -325,6 +332,9 @@ func move_item(item: Dictionary, from: Array, to: Array) -> void:
 
 func carried_weight() -> float:
 	var w := 0.0
+	for slot in worn:                       # worn gear counts at half: it sits on your body
+		if not worn[slot].is_empty():
+			w += item_weight(worn[slot]) * 0.5
 	for it in inventory:
 		w += item_weight(it)
 	return w
@@ -628,29 +638,226 @@ func add_injury(type: String, part := "") -> void:
 	inventory_changed.emit()
 
 ## A ghoul's claws or teeth: mostly scratches, sometimes worse. Bites carry radiation.
-func ghoul_wound() -> void:
+func ghoul_wound(part := "") -> void:
 	var r := randf()
 	if r < 0.45:
-		add_injury("scratch")
+		add_injury("scratch", part)
 	elif r < 0.75:
-		add_injury("laceration")
+		add_injury("laceration", part)
 	elif r < 0.9:
-		add_injury("bite")
+		add_injury("bite", part)
 		dose += 5.0
 	else:
-		add_injury("deep")
+		add_injury("deep", part)
 
 ## A raider's bullet: a graze or a real gunshot wound, often with the bullet still in.
-func gunshot_wound() -> void:
+func gunshot_wound(part := "") -> void:
 	if randf() < 0.3:
-		add_injury("laceration")
+		add_injury("laceration", part)
 		return
-	add_injury("gunshot")
+	add_injury("gunshot", part)
 	var w: Dictionary = injuries[injuries.size() - 1]
 	w["bullet"] = randf() < 0.6
 	var limb: bool = String(w["part"]).ends_with("_leg") or String(w["part"]).ends_with("_arm")
 	if limb and randf() < 0.08:
 		add_injury("fracture", w["part"])
+
+# ---------------------------------------------------------------- worn gear
+
+func worn_item(slot: String) -> Dictionary:
+	return worn.get(slot, {})
+
+func gear_cond(slot: String) -> float:
+	var it := worn_item(slot)
+	return float(it["cond"]) if not it.is_empty() else 0.0
+
+func has_mask() -> bool:
+	return gear_cond("mask") > 0.0
+
+## Share of each breath that bypasses the filter: a cracked mask leaks a little, a broken one a lot.
+func mask_leak() -> float:
+	if not has_mask():
+		return 1.0
+	var c := gear_cond("mask")
+	if c >= 70.0:
+		return 0.0
+	return clampf((70.0 - c) / 70.0 * 0.85, 0.0, 0.85)
+
+## "none" · "intact" · "cracked" (small leak) · "leaking" · "broken" (destroyed)
+func mask_state() -> String:
+	if worn_item("mask").is_empty():
+		return "none"
+	if not has_mask():
+		return "broken"
+	var l := mask_leak()
+	if l <= 0.0:
+		return "intact"
+	return "cracked" if l < 0.35 else "leaking"
+
+## How much fallout the outfit keeps off your skin (0..1): worn thin and holed, it seals less.
+func suit_seal() -> float:
+	var o := worn_item("outfit")
+	if o.is_empty():
+		return 0.0
+	var base := float(DB.ITEMS[o["id"]].get("seal", 0.0))
+	return clampf(base * float(o["cond"]) / 100.0 - int(o["holes"]) * 0.08, 0.0, 1.0)
+
+## Chance a claw doesn't break the skin.
+func suit_armor() -> float:
+	var o := worn_item("outfit")
+	if o.is_empty():
+		return 0.0
+	return float(DB.ITEMS[o["id"]].get("armor", 0.0)) * float(o["cond"]) / 100.0
+
+## The outfit has lost more than half of what it should seal.
+func outfit_breached() -> bool:
+	var o := worn_item("outfit")
+	if o.is_empty():
+		return false
+	return suit_seal() < float(DB.ITEMS[o["id"]].get("seal", 0.0)) * 0.6
+
+## A claw ("claw") or a bullet ("bullet") lands. Picks where it hits, damages the gear there, and
+## decides whether it gets through to you. Returns the body part hit, or "" if the gear stopped it.
+func take_hit(kind: String) -> String:
+	var roll := randf()
+	var head_share := 0.2 if kind == "claw" else 0.1        # ghouls go for the face
+	var part := ""
+	if roll < head_share:
+		part = "head"
+	elif roll < head_share + 0.3:
+		part = "torso"
+	else:
+		part = ["left_arm", "right_arm", "left_leg", "right_leg"][randi() % 4]
+	if part == "head":
+		_damage_mask(kind)
+	else:
+		_damage_outfit(kind)
+		var stop := suit_armor() * (0.35 if kind == "bullet" else 1.0)
+		if randf() < stop:
+			say("Your %s takes it — the skin underneath is unbroken." % item_name(worn_item("outfit")).to_lower())
+			return ""
+	return part
+
+func _damage_mask(kind: String) -> void:
+	var m := worn_item("mask")
+	if m.is_empty() or float(m["cond"]) <= 0.0:
+		return
+	var tough := float(DB.ITEMS[m["id"]].get("tough", 1.0))
+	var before := mask_state()
+	if kind == "bullet":
+		m["cond"] = maxf(float(m["cond"]) - randf_range(50.0, 110.0) / tough, 0.0)
+	else:
+		m["cond"] = maxf(float(m["cond"]) - randf_range(12.0, 25.0) / tough, 0.0)
+	var now := mask_state()
+	if now == "broken":
+		say("Your gas mask is smashed — the visor is gone." if kind == "bullet" else "Claws rip your gas mask apart.")
+	elif now != before:
+		say("A round cracks your mask — it's %s." % now if kind == "bullet" else "Claws rake your mask — the visor is %s." % now)
+	else:
+		say("Something scrapes across your mask.")
+	inventory_changed.emit()
+
+func _damage_outfit(kind: String) -> void:
+	var o := worn_item("outfit")
+	if o.is_empty() or float(o["cond"]) <= 0.0:
+		return
+	var tough := float(DB.ITEMS[o["id"]].get("tough", 1.0))
+	var nm := item_name(o).to_lower()
+	if kind == "bullet":
+		o["cond"] = maxf(float(o["cond"]) - randf_range(4.0, 9.0) / tough, 0.0)
+		o["holes"] = int(o["holes"]) + 1
+		say("The round punches a hole through your %s." % nm)
+	else:
+		o["cond"] = maxf(float(o["cond"]) - randf_range(6.0, 14.0) / tough, 0.0)
+		if randf() < 0.6 / tough:
+			o["holes"] = int(o["holes"]) + 1
+			say("Claws tear your %s open." % nm)
+	if float(o["cond"]) <= 0.0:
+		say("Your %s is in rags." % nm)
+	inventory_changed.emit()
+
+## Puts on a mask or outfit from the inventory; whatever was in that slot goes back into the bag.
+func wear(item: Dictionary) -> void:
+	var i := index_of_same(inventory, item)
+	if i < 0 or String(info(item)["kind"]) != "wear":
+		return
+	var slot := String(info(item)["slot"])
+	inventory.remove_at(i)
+	if not worn_item(slot).is_empty():
+		inventory.append(worn[slot])
+	worn[slot] = item
+	say("You put on the %s." % item_name(item).to_lower())
+	inventory_changed.emit()
+
+func take_off(slot: String) -> void:
+	if worn_item(slot).is_empty():
+		return
+	inventory.append(worn[slot])
+	say("You take off the %s." % item_name(worn[slot]).to_lower())
+	worn[slot] = {}
+	inventory_changed.emit()
+
+func gear_label(slot: String) -> String:
+	var it := worn_item(slot)
+	if it.is_empty():
+		return "nothing"
+	var c := float(it["cond"])
+	if slot == "mask":
+		return {"intact": "sealed", "cracked": "cracked, leaking %d%%" % int(mask_leak() * 100.0),
+			"leaking": "leaking %d%%" % int(mask_leak() * 100.0), "broken": "destroyed"}.get(mask_state(), "")
+	var h := int(it["holes"])
+	var t := "intact" if c >= 90.0 and h == 0 else ("worn" if c >= 50.0 else ("torn" if c > 0.0 else "rags"))
+	if h > 0:
+		t += ", %d hole%s" % [h, "" if h == 1 else "s"]
+	return t
+
+## Repairs from the crafting menu.
+func _repair_gear(action: String) -> void:
+	match action:
+		"patch_outfit":
+			var o := worn_item("outfit")
+			o["cond"] = minf(float(o["cond"]) + 35.0, 95.0)
+			o["holes"] = 0
+			say("Patched and glued: your %s is %s." % [item_name(o).to_lower(), gear_label("outfit")])
+		"repair_mask":
+			var m := worn_item("mask")
+			m["cond"] = minf(float(m["cond"]) + 45.0, 90.0)
+			say("New gasket and a cut-down visor: the mask is %s." % gear_label("mask"))
+		"tape":
+			if mask_leak() > 0.0 and has_mask():
+				var m := worn_item("mask")
+				m["cond"] = minf(float(m["cond"]) + 20.0, 65.0)
+				say("You tape the crack. The mask is %s." % gear_label("mask"))
+			else:
+				var o := worn_item("outfit")
+				o["holes"] = maxi(int(o["holes"]) - 2, 0)
+				o["cond"] = minf(float(o["cond"]) + 10.0, 80.0)
+				say("You tape over the rips. Your %s is %s." % [item_name(o).to_lower(), gear_label("outfit")])
+	inventory_changed.emit()
+
+func _gear_blocker(action: String) -> String:
+	match action:
+		"patch_outfit":
+			var o := worn_item("outfit")
+			if o.is_empty():
+				return "not wearing an outfit"
+			if float(o["cond"]) >= 95.0 and int(o["holes"]) == 0:
+				return "your outfit is fine"
+		"repair_mask":
+			if worn_item("mask").is_empty():
+				return "not wearing a mask"
+			if not has_mask():
+				return "the mask is destroyed — find another"
+			if gear_cond("mask") >= 90.0:
+				return "your mask is fine"
+		"tape":
+			var mask_needs := has_mask() and mask_leak() > 0.0 and gear_cond("mask") < 65.0
+			var o := worn_item("outfit")
+			var suit_needs := not o.is_empty() and int(o["holes"]) > 0
+			if not mask_needs and not suit_needs:
+				return "nothing to tape"
+	return ""
+
 
 func wound_bleed(w: Dictionary) -> float:
 	var b := float(WOUNDS[w["type"]]["bleed"])
@@ -1041,6 +1248,11 @@ func apply_state(data: Dictionary) -> void:
 			set(v, st[v])
 	for k in mags.keys():
 		mags[k] = int(mags[k])
+	if not st.has("worn"):
+		worn = {"mask": make_item("gas_mask"), "outfit": make_item("nbc_suit")}
+	for slot in worn:
+		if not worn[slot].is_empty():
+			worn[slot]["holes"] = int(worn[slot].get("holes", 0))
 	food_stock = int(food_stock)
 	world_seed = int(world_seed)
 	for a in SAVED_ARRAYS:
@@ -1078,15 +1290,20 @@ func surface_conditions(pos: Vector3) -> Vector2:
 
 func surface_tick(delta: float, rad: float, dust: float, exertion: float, mask_open: bool) -> void:
 	player_dirty = true
-	var protected := mask_filter > 0.0 and not mask_open
+	var protected := has_mask() and mask_filter > 0.0 and not mask_open
+	var leak := mask_leak() if protected else 1.0      # share of each breath that skips the filter
 	filter_drain_per_sec = 0.0
 	if protected:
-		filter_drain_per_sec = dust * exertion / (FILTER_LIFE_SEC * filter_life)
+		filter_drain_per_sec = dust * exertion / (FILTER_LIFE_SEC * filter_life) * (1.0 - leak * 0.5)
 		mask_filter = maxf(mask_filter - filter_drain_per_sec * delta, 0.0)
+	_warn("mask_leak", protected and leak > 0.05, "Your mask is leaking — you taste grit. Tape it or swap it.")
+	_warn("no_mask", not has_mask(), "No working gas mask. Every breath is raw fallout.")
+	_warn("suit_torn", outfit_breached(), "Fallout is getting through the rips in your suit.")
 	_warn("filter25", mask_filter <= 0.25, "Mask filter at 25%. Think about turning back.")
 	_warn("filter0", mask_filter <= 0.0, "FILTER SPENT. You're breathing raw fallout. Swap filters (F) or get below.")
 
-	dose_rate = rad * ((1.0 - INHALED_FRACTION) if protected else 1.0) + carried_contamination() * 0.5
+	dose_rate = rad * (1.0 - INHALED_FRACTION * (1.0 - leak)) + rad * SKIN_FRACTION * (1.0 - suit_seal()) \
+		+ carried_contamination() * 0.5
 
 	# Carried items pick up fallout; porous ones three times faster.
 	var pick := rad / 40.0 * delta * 0.01
@@ -1097,8 +1314,8 @@ func surface_tick(delta: float, rad: float, dust: float, exertion: float, mask_o
 		var m := 3.0 if is_porous(it) else 1.0
 		it["contam"] = minf(float(it["contam"]) + pick * m, 1.0)
 
-	if not protected:
-		health -= dust * RAW_AIR_DAMAGE * delta
+	if leak > 0.05:
+		health -= dust * RAW_AIR_DAMAGE * delta * leak
 		_hurt_reason = "Choked on fallout dust."
 		_check_death()
 
@@ -1471,6 +1688,8 @@ func craft_blocker(r: Dictionary, at_bench: bool) -> String:
 			return "missing materials"
 	if r.get("action", "") == "reinforce_door" and door_max_hp >= DOOR_MAX_HP * 2.0:
 		return "door fully plated"
+	if r.has("action") and r["action"] != "reinforce_door":
+		return _gear_blocker(String(r["action"]))
 	return ""
 
 func craft(id: String, at_bench: bool) -> void:
@@ -1489,6 +1708,8 @@ func craft(id: String, at_bench: bool) -> void:
 			door_max_hp += 50.0
 			door_hp = minf(door_hp + 50.0, door_max_hp)
 			say("Steel plates welded onto the blast door. Door strength %d." % int(door_max_hp))
+		"patch_outfit", "repair_mask", "tape":
+			_repair_gear(String(r["action"]))
 		_:
 			for i in int(r.get("count", 1)):
 				inventory.append(make_item(String(r["output"])))

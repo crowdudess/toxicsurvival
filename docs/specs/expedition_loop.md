@@ -259,6 +259,33 @@ A 0–100 bar under Health. **Sprinting** burns 7/s (×1.4 when Heavy or Overloa
 
 Below 15 you **can't sprint** until you're back above 30, and you walk at 85 %. **Dragged down:** you lie helpless for 1.5 s (can't move, attack or aim), then get up. The mask breathing gets heavier as you tire. HUD: the bar changes colour (amber → yellow → orange → red), with a WINDED / EXHAUSTED / SPENT chip.
 
-## 17. Phase 0 kill test
+## 17. Worn gear: masks crack, suits tear
+
+You wear one **mask** and one **outfit**. Each has a condition (0–100 %); outfits also count **holes**. Both appear under WORN in the inventory (condition bar, state, Take off). On the HUD, chips show MASK CRACKED / LEAKING / BROKEN / NO MASK and SUIT TORN. You start in a civil gas mask and a rubberized NBC suit.
+
+| Gear | Tough | Seal (fallout kept off skin) | Armour (claws stopped, intact) | Where |
+|---|---|---|---|---|
+| Civil gas mask | 1.0 | — | — | start, clinic, police, houses, Mirek |
+| Military gas mask | 1.6 | — | — | police, ranger station, raider camp |
+| Rubberized NBC suit | 0.8 | 90 % | 10 % | start, clinic, ranger station, Mirek |
+| Canvas work overalls | 1.2 | 40 % | 25 % | garages, barn, farm, houses |
+| Leather coat and chaps | 1.6 | 30 % | 50 % | raiders, raider camp, farmhouse |
+
+**Hits.** Every ghoul claw and raider bullet that lands picks a spot. Claws hit the head 20 % of the time, bullets 10 %.
+- **Head → mask.** A bullet takes 50–110 ÷ tough off, so a civil mask usually shatters in one shot. A claw takes 12–25 ÷ tough.
+- **Body → outfit.** A bullet takes 4–9 and always punches a hole (pierced). A claw takes 6–14 and tears a hole 60 % ÷ tough of the time. Armour × condition is the chance a claw doesn't break the skin (a third of that for bullets). If it holds, you take 40 % of the damage (50 % for a bullet) and no wound.
+
+**Mask leaks.** At 70 %+ condition it's sealed. Below that, a share of each breath (up to 85 %) bypasses the filter: more inhaled dose, and you choke on the dust. At 0 % it's destroyed: no protection, and you can't fit filters to it.
+
+**Suit breaches.** Seal = base × condition − 8 % per hole. Whatever isn't sealed adds 20 % of the area's dose rate as skin dose.
+
+**Repairs.**
+- **Duct tape** (field, 4 s, Tape button): a mask crack +20 % (up to 65 %), or 2 holes closed and +10 % (up to 80 %).
+- **Patch outfit** at the bench (cloth + rubber): +35 % (up to 95 %), all holes closed.
+- **Repair gas mask** at the bench (rubber + scrap, Mechanics 1): +45 % (up to 90 %). A destroyed mask can't be repaired.
+
+**Swapping.** Wear a found mask (4 s; on the surface you breathe raw air while it's off) or outfit (8 s). The old one goes into your bag. Worn gear counts half its weight.
+
+## 18. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

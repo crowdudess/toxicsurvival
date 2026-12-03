@@ -373,12 +373,11 @@ func _shoot(dist: float) -> void:
 		var dmg := _rng.randf_range(9.0, 16.0)
 		if weapon == "shotgun":
 			dmg = _rng.randf_range(14.0, 30.0) * clampf(1.0 - (dist - 4.0) / 8.0, 0.35, 1.0)
-		Game.damage(dmg, "Shot by a raider.")
-		Game.gunshot_wound()
+		var part := Game.take_hit("bullet")
+		Game.damage(dmg * (1.0 if part != "" else 0.5), "Shot by a raider.")
+		if part != "":
+			Game.gunshot_wound(part)
 		Sfx.play("hit", null, -3.0, 0.2)
-		if Game.mask_filter > 0.0 and _rng.randf() < 0.15:
-			Game.mask_filter = maxf(Game.mask_filter - 0.25, 0.0)
-			Game.say("A round clips your mask — the filter is leaking.")
 	else:
 		to += Vector3(_rng.randf_range(-1.5, 1.5), _rng.randf_range(-0.6, 0.6), _rng.randf_range(-1.5, 1.5))
 	main._tracer(from, to)

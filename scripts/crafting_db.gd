@@ -49,6 +49,12 @@ const RECIPES := [
 		"output": "lead_case", "count": 1, "time": 12.0, "bench": true, "skill": "mechanics", "level": 1, "xp": 18},
 	{"id": "large_backpack", "name": "Large backpack (+8 kg)", "cat": "Gear", "inputs": {"cloth": 4, "scrap": 1},
 		"output": "large_backpack", "count": 1, "time": 12.0, "bench": true, "skill": "mechanics", "level": 0, "xp": 15},
+	{"id": "tape_patch", "name": "Tape up mask crack / suit rips", "cat": "Gear", "inputs": {"duct_tape": 1},
+		"action": "tape", "time": 4.0, "bench": false, "skill": "mechanics", "level": 0, "xp": 4},
+	{"id": "patch_outfit", "name": "Patch outfit (glue + patches)", "cat": "Gear", "inputs": {"cloth": 1, "rubber": 1},
+		"action": "patch_outfit", "time": 10.0, "bench": true, "skill": "mechanics", "level": 0, "xp": 10},
+	{"id": "repair_mask", "name": "Repair gas mask (gasket + visor)", "cat": "Gear", "inputs": {"rubber": 1, "scrap": 1},
+		"action": "repair_mask", "time": 12.0, "bench": true, "skill": "mechanics", "level": 1, "xp": 14},
 	{"id": "door_plating", "name": "Blast door plating (+50 door)", "cat": "Bunker", "inputs": {"scrap": 4},
 		"action": "reinforce_door", "time": 15.0, "bench": true, "skill": "mechanics", "level": 2, "manual": "manual_mechanics", "xp": 30},
 ]

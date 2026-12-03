@@ -41,6 +41,9 @@ func cancel_action(reason := "") -> void:
 
 
 func try_swap_filter(item: Dictionary = {}) -> void:
+	if not Game.has_mask():
+		Game.say("No working gas mask to fit a filter to.")
+		return
 	if Game.spare_filters(Game.inventory) == 0:
 		Game.say("No spare mask filter.")
 		return

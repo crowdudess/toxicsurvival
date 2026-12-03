@@ -7,12 +7,12 @@ extends PanelContainer
 const UI = preload("res://scripts/ui/ui_util.gd")
 const DB = preload("res://scripts/item_db.gd")
 
-const CATEGORY_ORDER := ["Weapons", "Tools", "Ammo", "Medical", "Food & water", "Filters & parts", "Materials", "Books", "Other"]
+const CATEGORY_ORDER := ["Weapons", "Clothing", "Tools", "Ammo", "Medical", "Food & water", "Filters & parts", "Materials", "Books", "Other"]
 const KIND_CATEGORY := {
 	"melee": "Weapons", "gun": "Weapons", "tool": "Tools", "battery": "Tools", "ammo": "Ammo", "med": "Medical", "medsupply": "Medical",
 	"food": "Food & water", "water": "Food & water",
 	"mask_filter": "Filters & parts", "air_cartridge": "Filters & parts", "part": "Filters & parts", "fuel": "Filters & parts",
-	"material": "Materials", "comfort": "Other", "manual": "Books", "gear": "Tools",
+	"material": "Materials", "comfort": "Other", "manual": "Books", "gear": "Tools", "wear": "Clothing",
 }
 
 var main
@@ -26,6 +26,7 @@ var _cont_col: VBoxContainer
 var _cont_title: Label
 var _cont_list: VBoxContainer
 var _dirty := true
+var _worn_box: VBoxContainer
 
 
 func _ready() -> void:
@@ -48,6 +49,11 @@ func _ready() -> void:
 	left.add_child(_weight_bar)
 	_status_label = UI.label("", 13, Color(0.75, 0.78, 0.72))
 	left.add_child(_status_label)
+	left.add_child(HSeparator.new())
+	left.add_child(UI.label("WORN", 12, Color(0.6, 0.65, 0.55)))
+	_worn_box = VBoxContainer.new()
+	_worn_box.add_theme_constant_override("separation", 4)
+	left.add_child(_worn_box)
 	left.add_child(HSeparator.new())
 	_player_list = _scroll_list(left)
 
@@ -133,7 +139,7 @@ func _group(items: Array) -> Array:
 	var groups: Array = []
 	for it in items:
 		var state := Game.contam_label(float(it["contam"]))
-		var key := "%s|%s" % [it["id"], state]
+		var key := "%s|%s|%d" % [it["id"], state, int(float(it.get("cond", 100.0)) / 10.0) * 10 + int(it.get("holes", 0))]
 		if not by_key.has(key):
 			var kind := String(Game.info(it)["kind"])
 			var g := {"id": String(it["id"]), "state": state, "cat": String(KIND_CATEGORY.get(kind, "Other")), "items": []}
@@ -153,9 +159,11 @@ func _group_before(a: Dictionary, b: Dictionary) -> bool:
 
 
 func _rebuild() -> void:
-	for l in [_player_list, _cont_list]:
+	for l in [_player_list, _cont_list, _worn_box]:
 		for ch in l.get_children():
 			ch.queue_free()
+	for slot in ["mask", "outfit"]:
+		_worn_row(slot)
 	var need := Game.needed_ids()
 
 	_fill(_player_list, Game.inventory, need, true)
@@ -210,6 +218,15 @@ func _row(list: VBoxContainer, g: Dictionary, need: Array, mine: bool, alt: bool
 	name_l.clip_text = true
 	hb.add_child(name_l)
 
+	# Condition of clothing
+	if first.has("cond"):
+		var c := float(first["cond"])
+		var cc := UI.level_color(c / 100.0)
+		var t := "%d%%" % int(c)
+		if int(first.get("holes", 0)) > 0:
+			t += " ·%d holes" % int(first["holes"])
+		hb.add_child(UI.label(t, 12, cc))
+
 	# Contamination tag + weight
 	var state: String = g["state"]
 	if state != "clean":
@@ -251,6 +268,12 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 				return UI.small_button("Drink", Callable(self, "_timed").bind("Drinking", 1.5, Callable(Game, "consume_item").bind(item)))
 		"med":
 			return UI.small_button("Use", Callable(self, "_timed").bind("Dressing the wound", 3.0, Callable(Game, "consume_item").bind(item)))
+		"material":
+			if id == "duct_tape" and Game.craft_blocker(Game.recipe("tape_patch"), false) == "":
+				return UI.small_button("Tape", Callable(self, "_timed").bind("Taping up", 4.0, Callable(Game, "craft").bind("tape_patch", false)), 52)
+		"wear":
+			var secs := 4.0 if String(DB.ITEMS[id]["slot"]) == "mask" else 8.0
+			return UI.small_button("Wear", Callable(self, "_put_on").bind(item, secs), 52)
 		"mask_filter":
 			return UI.small_button("Fit", Callable(main.player, "try_swap_filter").bind(item))
 		"medsupply":
@@ -272,6 +295,43 @@ func _context_button(id: String, item: Dictionary, in_hand: bool) -> Button:
 
 
 # ---------------------------------------------------------------- actions
+
+func _worn_row(slot: String) -> void:
+	var it := Game.worn_item(slot)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	_worn_box.add_child(hb)
+	var title := UI.label(("Mask" if slot == "mask" else "Outfit"), 13, Color(0.75, 0.78, 0.72))
+	title.custom_minimum_size = Vector2(54, 0)
+	hb.add_child(title)
+	if it.is_empty():
+		hb.add_child(UI.label("— nothing —", 13, Color(1.0, 0.45, 0.35) if slot == "mask" else Color(0.6, 0.6, 0.6)))
+		return
+	var name_l := UI.label(Game.item_name(it), 13, Color(0.9, 0.9, 0.86))
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.clip_text = true
+	hb.add_child(name_l)
+	var c := float(it["cond"])
+	var bar := UI.bar(UI.level_color(c / 100.0), 8)
+	bar.custom_minimum_size = Vector2(70, 8)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.value = c
+	hb.add_child(bar)
+	var bad := (slot == "mask" and Game.mask_state() != "intact") or (slot == "outfit" and Game.outfit_breached())
+	var st := UI.label(Game.gear_label(slot), 12, Color(1.0, 0.5, 0.35) if bad else Color(0.7, 0.75, 0.68))
+	st.custom_minimum_size = Vector2(118, 0)
+	hb.add_child(st)
+	var secs := 4.0 if slot == "mask" else 8.0
+	hb.add_child(UI.small_button("Take off", Callable(self, "_timed").bind("Taking it off", secs * 0.5, Callable(Game, "take_off").bind(slot)), 66))
+
+
+func _put_on(item: Dictionary, secs: float) -> void:
+	var on_mask := String(Game.info(item)["slot"]) == "mask"
+	if main.player.start_action("Putting it on", secs, Callable(Game, "wear").bind(item)):
+		if on_mask and Game.zone == "surface":
+			main.player.mask_open = true            # breathing raw air while you swap
+			Game.say("Mask off for a moment... hold your breath.")
+
 
 func _toggle_torch() -> void:
 	Game.toggle_flashlight()

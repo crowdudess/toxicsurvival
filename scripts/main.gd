@@ -909,7 +909,7 @@ func _update_sound(_delta: float) -> void:
 			_step_dist = 0.0
 			Sfx.play("step_ash" if surface and not Game.indoors else "step_concrete", null, -8.0 if not player.is_sprinting else -4.0, 0.12)
 	# Gas-mask breathing: faster when sprinting, ragged when the filter is spent
-	var masked := surface and not player.mask_open
+	var masked := surface and not player.mask_open and Game.has_mask()
 	var pitch := 1.0
 	var vol := -15.0
 	pitch += [0.0, 0.15, 0.3, 0.45][Game.stamina_level()]      # heavier breathing as you tire

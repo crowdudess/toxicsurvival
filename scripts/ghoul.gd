@@ -364,15 +364,14 @@ func _try_attack() -> void:
 		foe.hit(_rng.randf_range(8.0, 14.0), self)       # raiders get torn up too
 		return
 	Sfx.play("hit", null, -3.0, 0.2)
-	Game.damage(_rng.randf_range(8.0, 14.0), "Torn apart by a ghoul.")
-	if _rng.randf() < 0.55:
-		Game.ghoul_wound()
+	var part := Game.take_hit("claw")
+	Game.damage(_rng.randf_range(8.0, 14.0) * (1.0 if part != "" else 0.4), "Torn apart by a ghoul.")
+	if part != "":
+		Game.say("The ghoul rakes you.")
+		if _rng.randf() < 0.55:
+			Game.ghoul_wound(part)
 	if target.down_left <= 0.0 and _rng.randf() < Game.knockdown_risk():
 		target.knock_down(1.5)
 		Game.say("Too tired to hold it off — it drags you to the ground!")
 		return
-	if Game.mask_filter > 0.0 and _rng.randf() < 0.3:
-		Game.mask_filter = maxf(Game.mask_filter - 0.2, 0.0)
-		Game.say("Claws catch your mask — the seal is damaged and the filter takes a hit.")
-	else:
-		Game.say("The ghoul rakes you.")
+

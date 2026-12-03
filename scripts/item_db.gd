@@ -75,22 +75,34 @@ const ITEMS := {
 	"ar_mag":        {"name": "7.62 magazine (30 rds)", "weight": 0.5, "porous": false, "kind": "ammo", "value": 45},
 	"flashlight":    {"name": "Flashlight",           "weight": 0.4,  "porous": false, "kind": "tool", "value": 15},
 	"battery":       {"name": "Batteries (pair)",     "weight": 0.1,  "porous": false, "kind": "battery", "value": 8},
+	"duct_tape":     {"name": "Duct tape",            "weight": 0.2,  "porous": false, "kind": "material", "value": 8},
+	# Worn gear (Game.worn): one mask and one outfit. Each item carries its own "cond" (0-100) and
+	# "holes". tough = how well it shrugs off damage; seal = share of fallout kept off your skin when
+	# intact; armor = chance (intact) that a claw doesn't break the skin (bullets: a third of that).
+	"gas_mask":      {"name": "Civil gas mask",       "weight": 0.8,  "porous": false, "kind": "wear", "slot": "mask", "value": 40, "tough": 1.0},
+	"military_mask": {"name": "Military gas mask",    "weight": 0.9,  "porous": false, "kind": "wear", "slot": "mask", "value": 90, "tough": 1.6},
+	"nbc_suit":      {"name": "Rubberized NBC suit",  "weight": 3.0,  "porous": false, "kind": "wear", "slot": "outfit", "value": 60,
+		"seal": 0.9, "armor": 0.1, "tough": 0.8},
+	"work_overalls": {"name": "Canvas work overalls", "weight": 1.6,  "porous": true,  "kind": "wear", "slot": "outfit", "value": 15,
+		"seal": 0.4, "armor": 0.25, "tough": 1.2},
+	"leather_coat":  {"name": "Leather coat and chaps", "weight": 2.6, "porous": false, "kind": "wear", "slot": "outfit", "value": 45,
+		"seal": 0.3, "armor": 0.5, "tough": 1.6},
 }
 
 ## [item_id, weight] pairs per building type.
 const LOOT_TABLES := {
-	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1], ["improvised_filter", 2], ["battery", 2], ["pump_seal", 1], ["charcoal", 2], ["manual_medicine", 1], ["disinfectant", 1]],
-	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["improvised_filter", 1], ["ammo_box", 1], ["battery", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1], ["rubber", 3], ["manual_mechanics", 1], ["sledgehammer", 1], ["machete", 1]],
-	"clinic":     [["bandage", 4], ["mask_filter", 3], ["military_filter", 1], ["air_cartridge", 1], ["water_bottle", 2], ["battery", 1], ["membrane", 1], ["manual_medicine", 1], ["disinfectant", 3], ["suture_kit", 2], ["antibiotics", 1], ["forceps", 1], ["splint", 1]],
-	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1], ["military_filter", 1], ["battery", 1], ["bearing", 2], ["fan_motor", 1], ["pump_seal", 2], ["membrane", 1], ["battery_cell", 1], ["rubber", 2], ["manual_electrics", 1], ["manual_mechanics", 1]],
-	"police":     [["ammo_box", 4], ["shells", 4], ["shotgun", 2], ["pistol", 1], ["rifle_ammo", 1], ["ar_mag", 1], ["assault_rifle", 1], ["bandage", 2], ["flashlight", 1], ["battery", 2]],
-	"farmhouse":  [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["shells", 3], ["shotgun", 2], ["rifle_ammo", 1], ["machete", 1], ["charcoal", 1]],
-	"ranger":     [["mask_filter", 2], ["military_filter", 1], ["battery", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["radio", 1], ["ammo_box", 1], ["charcoal", 3], ["manual_medicine", 1], ["disinfectant", 1], ["suture_kit", 1], ["antibiotics", 1], ["hunting_rifle", 1], ["rifle_ammo", 3], ["machete", 1]],
-	"gas_station": [["fuel_can", 5], ["water_bottle", 3], ["ration", 2], ["battery", 2], ["fuel_filter", 2], ["spark_plug", 2], ["rubber", 3], ["shells", 1]],
-	"barn":       [["scrap", 4], ["fan_belt", 2], ["bearing", 1], ["fuel_can", 2], ["cloth", 3], ["water_jug", 1], ["charcoal", 3], ["rubber", 2], ["hunting_rifle", 1], ["rifle_ammo", 2], ["sledgehammer", 1]],
-	"raider_camp": [["ammo_box", 4], ["fuel_can", 2], ["mask_filter", 2], ["military_filter", 1], ["bandage", 2], ["ration", 3], ["spark_plug", 1], ["bearing", 1], ["battery", 2], ["gunpowder", 3], ["manual_reloading", 1], ["assault_rifle", 1], ["ar_mag", 2], ["shells", 2], ["rifle_ammo", 2]],
-	"raider":     [["gunpowder", 1], ["shells", 1], ["rifle_ammo", 1], ["ammo_box", 3], ["ration", 2], ["bandage", 2], ["mask_filter", 1], ["battery", 1], ["scrap", 1]],
-	"trader":     [["mask_filter", 4], ["military_filter", 1], ["improvised_filter", 2], ["battery", 3], ["ammo_box", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["spark_plug", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1], ["pump_seal", 1], ["membrane", 1], ["air_cartridge", 1], ["fuel_can", 1], ["radio", 1], ["disinfectant", 2], ["suture_kit", 1], ["antibiotics", 1], ["shells", 2], ["rifle_ammo", 2], ["ar_mag", 1]],
+	"house":      [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["book", 2], ["bandage", 2], ["mask_filter", 1], ["improvised_filter", 2], ["battery", 2], ["pump_seal", 1], ["charcoal", 2], ["manual_medicine", 1], ["disinfectant", 1], ["duct_tape", 1], ["work_overalls", 1], ["gas_mask", 1]],
+	"garage":     [["fuel_can", 3], ["scrap", 4], ["spark_plug", 2], ["water_jug", 1], ["mask_filter", 1], ["improvised_filter", 1], ["ammo_box", 1], ["battery", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1], ["rubber", 3], ["manual_mechanics", 1], ["sledgehammer", 1], ["machete", 1], ["duct_tape", 2], ["work_overalls", 2]],
+	"clinic":     [["bandage", 4], ["mask_filter", 3], ["military_filter", 1], ["air_cartridge", 1], ["water_bottle", 2], ["battery", 1], ["membrane", 1], ["manual_medicine", 1], ["disinfectant", 3], ["suture_kit", 2], ["antibiotics", 1], ["forceps", 1], ["splint", 1], ["gas_mask", 2], ["nbc_suit", 1]],
+	"industrial": [["air_cartridge", 3], ["circuit_board", 2], ["scrap", 4], ["spark_plug", 2], ["fuel_can", 2], ["water_jug", 1], ["ammo_box", 1], ["military_filter", 1], ["battery", 1], ["bearing", 2], ["fan_motor", 1], ["pump_seal", 2], ["membrane", 1], ["battery_cell", 1], ["rubber", 2], ["manual_electrics", 1], ["manual_mechanics", 1], ["duct_tape", 1], ["work_overalls", 1], ["gas_mask", 1]],
+	"police":     [["ammo_box", 4], ["shells", 4], ["shotgun", 2], ["pistol", 1], ["rifle_ammo", 1], ["ar_mag", 1], ["assault_rifle", 1], ["bandage", 2], ["flashlight", 1], ["battery", 2], ["gas_mask", 1], ["military_mask", 1], ["duct_tape", 1]],
+	"farmhouse":  [["ration", 4], ["water_bottle", 3], ["cloth", 3], ["shells", 3], ["shotgun", 2], ["rifle_ammo", 1], ["machete", 1], ["charcoal", 1], ["work_overalls", 1], ["leather_coat", 1], ["duct_tape", 1]],
+	"ranger":     [["mask_filter", 2], ["military_filter", 1], ["battery", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["radio", 1], ["ammo_box", 1], ["charcoal", 3], ["manual_medicine", 1], ["disinfectant", 1], ["suture_kit", 1], ["antibiotics", 1], ["hunting_rifle", 1], ["rifle_ammo", 3], ["machete", 1], ["military_mask", 1], ["nbc_suit", 1]],
+	"gas_station": [["fuel_can", 5], ["water_bottle", 3], ["ration", 2], ["battery", 2], ["fuel_filter", 2], ["spark_plug", 2], ["rubber", 3], ["shells", 1], ["duct_tape", 2]],
+	"barn":       [["scrap", 4], ["fan_belt", 2], ["bearing", 1], ["fuel_can", 2], ["cloth", 3], ["water_jug", 1], ["charcoal", 3], ["rubber", 2], ["hunting_rifle", 1], ["rifle_ammo", 2], ["sledgehammer", 1], ["work_overalls", 1], ["duct_tape", 1]],
+	"raider_camp": [["ammo_box", 4], ["fuel_can", 2], ["mask_filter", 2], ["military_filter", 1], ["bandage", 2], ["ration", 3], ["spark_plug", 1], ["bearing", 1], ["battery", 2], ["gunpowder", 3], ["manual_reloading", 1], ["assault_rifle", 1], ["ar_mag", 2], ["shells", 2], ["rifle_ammo", 2], ["leather_coat", 2], ["military_mask", 1], ["duct_tape", 2]],
+	"raider":     [["gunpowder", 1], ["shells", 1], ["rifle_ammo", 1], ["ammo_box", 3], ["ration", 2], ["bandage", 2], ["mask_filter", 1], ["battery", 1], ["scrap", 1], ["leather_coat", 1], ["duct_tape", 1]],
+	"trader":     [["mask_filter", 4], ["military_filter", 1], ["improvised_filter", 2], ["battery", 3], ["ammo_box", 3], ["bandage", 3], ["ration", 3], ["water_bottle", 2], ["spark_plug", 2], ["fuel_filter", 2], ["fan_belt", 2], ["bearing", 1], ["pump_seal", 1], ["membrane", 1], ["air_cartridge", 1], ["fuel_can", 1], ["radio", 1], ["disinfectant", 2], ["suture_kit", 1], ["antibiotics", 1], ["shells", 2], ["rifle_ammo", 2], ["ar_mag", 1], ["gas_mask", 1], ["duct_tape", 2], ["nbc_suit", 1]],
 	"ghoul":      [["cloth", 3], ["ration", 1], ["improvised_filter", 1], ["ammo_box", 1], ["bandage", 1], ["battery", 1]],
 }
 

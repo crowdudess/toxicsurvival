@@ -54,6 +54,8 @@ var _load_bar: ProgressBar
 var _stam_bar: ProgressBar
 var _stam_val: Label
 var _stam_chip: PanelContainer
+var _mask_chip: PanelContainer
+var _suit_chip: PanelContainer
 var _load_val: Label
 var _torch_row: Control
 var _torch_bar: ProgressBar
@@ -254,7 +256,9 @@ func _build_vitals(root: Control) -> void:
 	_infect_chip = UI.chip("INFECTED", Color(0.75, 0.40, 0.90))
 	_fracture_chip = UI.chip("FRACTURE", Color(0.95, 0.55, 0.20))
 	_stam_chip = UI.chip("WINDED", UI.YELLOW)
-	for c in [_stam_chip, _bleed_chip, _infect_chip, _fracture_chip]:
+	_mask_chip = UI.chip("MASK CRACKED", UI.YELLOW)
+	_suit_chip = UI.chip("SUIT TORN", Color(0.95, 0.55, 0.20))
+	for c in [_stam_chip, _mask_chip, _suit_chip, _bleed_chip, _infect_chip, _fracture_chip]:
 		inj.add_child(c)
 
 
@@ -507,6 +511,14 @@ func _process(_delta: float) -> void:
 	_stam_chip.visible = sl > 0
 	if sl > 0:
 		UI.set_chip(_stam_chip, Game.STAMINA_NAMES[sl].to_upper(), scol)
+	var ms := Game.mask_state()
+	_mask_chip.visible = ms != "intact"
+	if ms != "intact":
+		UI.set_chip(_mask_chip, {"cracked": "MASK CRACKED", "leaking": "MASK LEAKING", "broken": "MASK BROKEN", "none": "NO MASK"}[ms],
+			UI.YELLOW if ms == "cracked" else UI.RED)
+	_suit_chip.visible = Game.outfit_breached()
+	if _suit_chip.visible:
+		UI.set_chip(_suit_chip, "SUIT IN RAGS" if Game.gear_cond("outfit") <= 0.0 else "SUIT TORN", Color(0.95, 0.55, 0.20))
 	var w := Game.carried_weight()
 	_load_bar.value = w / Game.carry_capacity() * 100.0
 	_load_val.text = "%.1f kg" % w
