@@ -246,6 +246,19 @@ Guns don't degrade yet.
 
 **Ammo:** loot, raiders and Mirek (shells, .308, 7.62). With the *Reloading manual* at the workbench: 9 mm (scrap + gunpowder), shells (scrap + gunpowder + cloth), .308 (scrap + 2 gunpowder, Mechanics 2).
 
+### Stamina (endurance)
+
+A 0–100 bar under Health. **Sprinting** burns 7/s (×1.4 when Heavy or Overloaded). **Swings** cost: machete 5, crowbar 7, sledgehammer 14; shove 5, butt-stroke 6, stomp 6 (×1.3 when Heavy). Guns cost nothing to fire. **Recovery:** 6/s standing, 3.5 walking, 3 aiming. Halved when starving or parched (<15), ×0.8 breathing through the gas mask on the surface, ×0.7 when Heavy, ×0.75 below 40 health. Sleep refills it.
+
+| Level | Stamina | Melee/shove speed | Damage | Knockdown power | Aim time / shake | Ghoul drags you down |
+|---|---|---|---|---|---|---|
+| Fresh | 60+ | ×1 | ×1 | ×1 | ×1 / — | never |
+| Winded | 35–60 | ×1.15 slower | ×0.95 | ×0.85 | ×1 / — | 8 % per hit |
+| Exhausted | 15–35 | ×1.4 slower | ×0.8 | ×0.6 | ×1.3 / +1° | 20 % per hit |
+| Spent | <15 | ×1.8 slower, 25 % of swings miss | ×0.6 | ×0.3 | ×1.6 / +2.5° | 35 % per hit |
+
+Below 15 you **can't sprint** until you're back above 30, and you walk at 85 %. **Dragged down:** you lie helpless for 1.5 s (can't move, attack or aim), then get up. The mask breathing gets heavier as you tire. HUD: the bar changes colour (amber → yellow → orange → red), with a WINDED / EXHAUSTED / SPENT chip.
+
 ## 17. Phase 0 kill test
 
 Playtest question: *after the first 20 minutes, does the tester voluntarily go on a second trip?* Track per session: number of trips, deaths and causes, filter left on return, decon water spent, items discarded. If testers return with > 50% filter every time, filters are too generous; if most deaths are "choked on dust", the HUD warning is too weak.

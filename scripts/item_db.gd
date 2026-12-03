@@ -49,11 +49,11 @@ const ITEMS := {
 	# Weapons: damage per hit, range in m, cooldown in s, noise radius in m (wakes ghouls),
 	# knock = chance to knock a ghoul down, hits = how many enemies one swing can connect with
 	"crowbar":       {"name": "Crowbar",              "weight": 1.8,  "porous": false, "kind": "melee", "slot": "melee", "value": 20,
-		"damage": 34.0, "range": 1.8, "cooldown": 0.75, "noise": 6.0, "knock": 0.3, "hits": 1},
+		"damage": 34.0, "range": 1.8, "cooldown": 0.75, "noise": 6.0, "knock": 0.3, "hits": 1, "stamina": 7.0},
 	"machete":       {"name": "Machete",              "weight": 1.0,  "porous": false, "kind": "melee", "value": 25,
-		"damage": 40.0, "range": 1.9, "cooldown": 0.6, "noise": 4.0, "slot": "melee", "knock": 0.1, "hits": 1},
+		"damage": 40.0, "range": 1.9, "cooldown": 0.6, "noise": 4.0, "slot": "melee", "knock": 0.1, "hits": 1, "stamina": 5.0},
 	"sledgehammer":  {"name": "Sledgehammer",         "weight": 4.5,  "porous": false, "kind": "melee", "value": 30,
-		"damage": 75.0, "range": 2.1, "cooldown": 1.4, "noise": 9.0, "slot": "melee", "knock": 0.7, "hits": 2},
+		"damage": 75.0, "range": 2.1, "cooldown": 1.4, "noise": 9.0, "slot": "melee", "knock": 0.7, "hits": 2, "stamina": 14.0},
 	# Guns: damage per pellet/bullet, range m, spread degrees, cooldown s, noise radius m,
 	# aim = seconds of holding right-click to steady fully, recoil = aim lost per shot, bash = butt-stroke damage,
 	# mag = rounds per magazine, ammo = the item a reload consumes, falloff = metres before damage drops

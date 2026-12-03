@@ -162,6 +162,7 @@ func _run() -> void:
 			break
 		g.hp = g.MAX_HP
 		g.global_position = main.player.global_position + Vector3(0, 0, 1.0)
+		game.stamina = 100.0
 		main.player.attack_cd = 0.0
 		main._aim_override = Vector3(0, 0, 1)
 		main._attack()

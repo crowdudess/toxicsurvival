@@ -11,6 +11,7 @@ var is_sprinting := false
 var mask_open := false            # true while swapping filters: you breathe raw air
 var scripted := false             # true during cutscene-style moves (walking the stairs)
 var attack_cd := 0.0
+var down_left := 0.0              # knocked to the ground
 var aiming := false               # right-click held: slow walk, facing set by main.gd
 
 # Timed action (searching, transferring, swapping filters...). Moving cancels it.
@@ -65,6 +66,14 @@ func _physics_process(delta: float) -> void:
 	if Game.dead or scripted:
 		velocity = Vector3.ZERO
 		return
+	attack_cd = maxf(attack_cd - delta, 0.0)
+	if down_left > 0.0:
+		velocity = Vector3.ZERO
+		down_left -= delta
+		Game.stamina_tick(delta, false, false, false, Game.zone == "surface" and not mask_open)
+		if down_left <= 0.0:
+			_get_up()
+		return
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var dir := Vector3.ZERO
@@ -83,8 +92,10 @@ func _physics_process(delta: float) -> void:
 
 	var enc := Game.encumbrance()
 	is_moving = dir != Vector3.ZERO
-	is_sprinting = is_moving and not aiming and Input.is_action_pressed("sprint") and (enc == "Light" or enc == "Loaded")
+	is_sprinting = is_moving and not aiming and Game.can_sprint() and Input.is_action_pressed("sprint") and (enc == "Light" or enc == "Loaded")
 	var speed := SPRINT_SPEED if is_sprinting else WALK_SPEED
+	if Game.stamina_level() == 3 and not is_sprinting:
+		speed *= 0.85                                # stumbling
 	if aiming:
 		speed = WALK_SPEED * 0.5                     # creeping with the weapon up
 	speed *= Game.move_factor()                      # broken or wounded legs
@@ -107,7 +118,7 @@ func _physics_process(delta: float) -> void:
 	if is_moving and not aiming:
 		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), clampf(12.0 * delta, 0.0, 1.0))
 
-	attack_cd = maxf(attack_cd - delta, 0.0)
+	Game.stamina_tick(delta, is_moving, is_sprinting, aiming, Game.zone == "surface" and not mask_open)
 	if busy_left > 0.0:
 		busy_left -= delta
 		if busy_left <= 0.0:
@@ -115,3 +126,20 @@ func _physics_process(delta: float) -> void:
 			mask_open = false
 			if _busy_done.is_valid():
 				_busy_done.call()
+
+
+## Dragged down (by a ghoul while you're worn out): helpless for `t` seconds.
+func knock_down(t: float) -> void:
+	if down_left > 0.0 or Game.dead:
+		return
+	cancel_action()
+	down_left = t
+	rotation.x = -1.2
+	position.y += 0.25
+
+
+func _get_up() -> void:
+	down_left = 0.0
+	rotation.x = 0.0
+	position.y -= 0.25
+	Game.say("You scramble back to your feet.")

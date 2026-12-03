@@ -25,6 +25,7 @@ Everything is built from code with primitive shapes. There is no imported art ye
 - `godot --headless --path . -s res://tools/test_save_and_paths.gd`: save/load round trip and ghoul pathfinding
 - `godot --headless --path . -s res://tools/test_bunker_systems.gd`: machine wear, fuel, battery, breakers, water, radio, signature
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_weapons.gd`: every gun, ammo and reloads, full-auto, aiming, shove/knockdown/stomp, broken-arm aim, hotbar, raider weapons
+- `godot --headless --path . --fixed-fps 60 -s res://tools/test_stamina.gd`: sprint drain and lockout, swing costs, tired = slower/weaker, dragged down when spent, sleep, save
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_injuries.gd`: wounds, bleeding, infection, bullets, fractures, medical bay
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_crafting.gd`: recipes, workbench, manuals, skills, improvised parts, gear
 - `godot --headless --path . --fixed-fps 60 -s res://tools/test_world_npcs.gd`: wind, trader route and barter, raider combat, a full raid

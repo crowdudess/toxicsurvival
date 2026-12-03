@@ -367,6 +367,10 @@ func _try_attack() -> void:
 	Game.damage(_rng.randf_range(8.0, 14.0), "Torn apart by a ghoul.")
 	if _rng.randf() < 0.55:
 		Game.ghoul_wound()
+	if target.down_left <= 0.0 and _rng.randf() < Game.knockdown_risk():
+		target.knock_down(1.5)
+		Game.say("Too tired to hold it off — it drags you to the ground!")
+		return
 	if Game.mask_filter > 0.0 and _rng.randf() < 0.3:
 		Game.mask_filter = maxf(Game.mask_filter - 0.2, 0.0)
 		Game.say("Claws catch your mask — the seal is damaged and the filter takes a hit.")

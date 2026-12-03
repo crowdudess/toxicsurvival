@@ -54,7 +54,7 @@ const SAVE_PATH := "user://savegame.json"
 const SAVE_VERSION := 1
 ## Plain values written to / read from the save file as-is.
 const SAVED_VARS := [
-	"game_minutes", "zone", "health", "hunger", "thirst", "dose", "mask_filter", "filter_life",
+	"game_minutes", "zone", "health", "stamina", "hunger", "thirst", "dose", "mask_filter", "filter_life",
 	"filter_name", "player_dirty", "equipped", "mags", "flashlight_on", "flashlight_charge",
 	"fuel", "co2", "water", "food_stock", "bunker_contam", "world_seed",
 	"parts", "battery", "breakers", "gen_enabled", "missed_alerts",
@@ -85,6 +85,9 @@ var dead: bool
 
 # Player
 var health: float
+var stamina := 100.0                 # endurance (Zomboid-style): sprinting and fighting burn it
+var _stamina_lvl := 0
+var _sprint_locked := false
 var hunger: float                   # 100 = full
 var thirst: float
 var dose: float                     # lifetime mSv
@@ -157,6 +160,9 @@ func reset() -> void:
 	zone = "bunker"
 	dead = false
 	health = 100.0
+	stamina = 100.0
+	_stamina_lvl = 0
+	_sprint_locked = false
 	hunger = 80.0
 	thirst = 75.0
 	dose = 0.0
@@ -409,6 +415,7 @@ func _sleep(hours: float) -> void:
 			say("You wake with a start: voices on the radio.")
 			return
 	health = minf(health + 10.0, max_health())
+	stamina = 100.0
 	say("You slept %d hours." % int(hours))
 
 func _simulate(h: float) -> void:
@@ -686,9 +693,89 @@ func move_factor() -> float:
 func arm_factor() -> float:
 	return 0.6 if has_fracture("_arm") else 1.0
 
+# ---------------------------------------------------------------- stamina (endurance)
+
+const STAMINA_NAMES := ["Fresh", "Winded", "Exhausted", "Spent"]
+
+## 0 fresh (60+) · 1 winded (35+) · 2 exhausted (15+) · 3 spent
+func stamina_level() -> int:
+	if stamina >= 60.0:
+		return 0
+	if stamina >= 35.0:
+		return 1
+	if stamina >= 15.0:
+		return 2
+	return 3
+
+## Melee/shove cooldown multiplier: tired arms swing slower.
+func combat_slow() -> float:
+	return [1.0, 1.15, 1.4, 1.8][stamina_level()]
+
+## Melee/shove damage multiplier.
+func combat_power() -> float:
+	return [1.0, 0.95, 0.8, 0.6][stamina_level()]
+
+## Knockdown chance multiplier for your shoves and blows.
+func knock_power() -> float:
+	return [1.0, 0.85, 0.6, 0.3][stamina_level()]
+
+## Chance that a ghoul's hit drags you to the ground.
+func knockdown_risk() -> float:
+	return [0.0, 0.08, 0.2, 0.35][stamina_level()]
+
+## Once you're spent you can't sprint again until you've caught your breath (30).
+func can_sprint() -> bool:
+	return not _sprint_locked
+
+## Spends stamina on an action (a swing, a shove). Heavy loads make everything cost more.
+func tire(amount: float) -> void:
+	var enc := encumbrance()
+	if enc == "Heavy" or enc == "Overloaded":
+		amount *= 1.3
+	stamina = maxf(stamina - amount, 0.0)
+	_stamina_changed()
+
+## Real-time drain/recovery, called by the player every physics frame.
+func stamina_tick(delta: float, moving: bool, sprinting: bool, aiming: bool, masked: bool) -> void:
+	if dead:
+		return
+	var enc := encumbrance()
+	var heavy := enc == "Heavy" or enc == "Overloaded"
+	if sprinting:
+		stamina -= 7.0 * delta * (1.4 if heavy else 1.0)
+	else:
+		var regen := 6.0
+		if moving:
+			regen = 3.5
+		elif aiming:
+			regen = 3.0
+		if hunger < 15.0 or thirst < 15.0:
+			regen *= 0.5
+		if masked:
+			regen *= 0.8                     # breathing through a filter
+		if heavy:
+			regen *= 0.7
+		if health < 40.0:
+			regen *= 0.75
+		stamina += regen * delta
+	stamina = clampf(stamina, 0.0, 100.0)
+	_stamina_changed()
+
+func _stamina_changed() -> void:
+	if stamina < 15.0:
+		_sprint_locked = true
+	elif stamina >= 30.0:
+		_sprint_locked = false
+	var lvl := stamina_level()
+	if lvl > _stamina_lvl:
+		say(["", "You're winded.", "You're exhausted — your swings are getting heavy.", "You're spent. You can barely lift your arms."][lvl])
+	_stamina_lvl = lvl
+
+
 ## How much longer it takes to steady a gun: a broken arm is slow and shaky, a splint helps a bit.
+## Heavy breathing makes it worse too.
 func aim_time_factor() -> float:
-	var f := 1.0
+	var f: float = [1.0, 1.0, 1.3, 1.6][stamina_level()]
 	for w in injuries:
 		if not String(w["part"]).ends_with("_arm"):
 			continue
@@ -700,7 +787,7 @@ func aim_time_factor() -> float:
 
 ## Extra spread (degrees) that never goes away while an arm is broken: the muzzle shakes.
 func arm_sway() -> float:
-	var s := 0.0
+	var s: float = [0.0, 0.0, 1.0, 2.5][stamina_level()]     # heaving chest
 	for w in injuries:
 		if w["type"] == "fracture" and String(w["part"]).ends_with("_arm"):
 			s += 1.5 if bool(w["splinted"]) else 3.0

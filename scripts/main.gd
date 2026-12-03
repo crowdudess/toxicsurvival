@@ -551,7 +551,7 @@ func _aim_dir() -> Vector3:
 ## up close: a melee weapon swings, a gun is used as a club (butt-stroke), empty hands shove.
 ## Shoves and heavy blows knock ghouls flat; attack one lying at your feet and you stomp it.
 func _attack() -> void:
-	if Game.dead or player.scripted or player.busy_left > 0.0 or player.attack_cd > 0.0:
+	if Game.dead or player.scripted or player.busy_left > 0.0 or player.attack_cd > 0.0 or player.down_left > 0.0:
 		return
 	var dir := _aim_dir()
 	player.rotation.y = atan2(dir.x, dir.z)
@@ -583,22 +583,26 @@ func _is_down(g) -> bool:
 
 
 func _melee(w: Dictionary, dir: Vector3) -> void:
-	player.attack_cd = float(w["cooldown"]) * (1.25 if Game.has_fracture("_arm") else 1.0)
+	player.attack_cd = float(w["cooldown"]) * (1.25 if Game.has_fracture("_arm") else 1.0) * Game.combat_slow()
 	_swing_hand()
 	Sfx.play("swing", null, -4.0, 0.15)
 	_noise(player.global_position, float(w["noise"]))
+	Game.tire(float(w.get("stamina", 7.0)))
+	if Game.stamina_level() == 3 and randf() < 0.25:
+		Game.say("You swing wild and miss.")
+		return
 	var left := int(w.get("hits", 1))
 	for g in _in_arc(dir, float(w["range"]) + 0.3, 55.0):
 		if left <= 0:
 			break
 		left -= 1
-		var dmg := float(w["damage"]) * randf_range(0.85, 1.15) * Game.arm_factor()
+		var dmg := float(w["damage"]) * randf_range(0.85, 1.15) * Game.arm_factor() * Game.combat_power()
 		if _is_down(g):
 			dmg *= 2.0                                   # a ghoul on the floor can't protect its head
 		g.hit(dmg)
 		if not g.dead:
 			var push: Vector3 = (g.global_position - player.global_position).normalized() * 2.0
-			if randf() < float(w.get("knock", 0.2)) * Game.arm_factor():
+			if randf() < float(w.get("knock", 0.2)) * Game.arm_factor() * Game.knock_power():
 				g.knock_down(randf_range(2.0, 3.2), push)
 			else:
 				g.stagger(0.35, push * 0.5)
@@ -609,7 +613,8 @@ func _shove(w: Dictionary, dir: Vector3) -> void:
 	# Something lying at your feet and nothing standing in the way: stomp it
 	if not targets.is_empty() and _is_down(targets[0]):
 		var g = targets[0]
-		player.attack_cd = 0.75
+		player.attack_cd = 0.75 * Game.combat_slow()
+		Game.tire(6.0)
 		_swing_hand()
 		Sfx.play("hit", g.global_position, -2.0, 0.2)
 		_noise(player.global_position, 4.0)
@@ -618,7 +623,8 @@ func _shove(w: Dictionary, dir: Vector3) -> void:
 			Game.say("You stomp on it.")
 		return
 	var bash := float(w.get("bash", 0.0))
-	player.attack_cd = 0.75 if bash > 0.0 else 0.6
+	player.attack_cd = (0.75 if bash > 0.0 else 0.6) * Game.combat_slow()
+	Game.tire(6.0 if bash > 0.0 else 5.0)
 	_swing_hand()
 	Sfx.play("swing", null, -6.0, 0.2)
 	_noise(player.global_position, 3.5)
@@ -628,10 +634,10 @@ func _shove(w: Dictionary, dir: Vector3) -> void:
 			break
 		n += 1
 		var push: Vector3 = (g.global_position - player.global_position).normalized() * 3.0
-		g.hit(maxf(bash, 3.0) * randf_range(0.8, 1.2) * Game.arm_factor())
+		g.hit(maxf(bash, 3.0) * randf_range(0.8, 1.2) * Game.arm_factor() * Game.combat_power())
 		if g.dead:
 			continue
-		var knock := (0.55 if bash > 0.0 else 0.45) * Game.arm_factor()
+		var knock := (0.55 if bash > 0.0 else 0.45) * Game.arm_factor() * Game.knock_power()
 		if randf() < knock:
 			g.knock_down(randf_range(1.6, 2.8), push)
 		else:
@@ -694,7 +700,7 @@ func current_spread() -> float:
 
 func _update_aim(delta: float) -> void:
 	aiming = (test_aim or (Input.is_action_pressed("aim") and not hud.panel_open())) \
-		and not Game.dead and not player.scripted and player.busy_left <= 0.0
+		and not Game.dead and not player.scripted and player.busy_left <= 0.0 and player.down_left <= 0.0
 	player.aiming = aiming
 	var gun := Game.weapon_ready() and Game.is_gun(Game.equipped)
 	if aiming:
@@ -906,9 +912,11 @@ func _update_sound(_delta: float) -> void:
 	var masked := surface and not player.mask_open
 	var pitch := 1.0
 	var vol := -15.0
+	pitch += [0.0, 0.15, 0.3, 0.45][Game.stamina_level()]      # heavier breathing as you tire
+	vol += [0.0, 1.5, 3.0, 5.0][Game.stamina_level()]
 	if player.is_sprinting:
-		pitch = 1.4
-		vol = -11.0
+		pitch = maxf(pitch, 1.4)
+		vol = maxf(vol, -11.0)
 	if Game.mask_filter <= 0.0:
 		pitch = 1.6
 		vol = -8.0

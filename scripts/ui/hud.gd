@@ -51,6 +51,9 @@ var _food_val: Label
 var _water_bar: ProgressBar
 var _water_val: Label
 var _load_bar: ProgressBar
+var _stam_bar: ProgressBar
+var _stam_val: Label
+var _stam_chip: PanelContainer
 var _load_val: Label
 var _torch_row: Control
 var _torch_bar: ProgressBar
@@ -226,6 +229,9 @@ func _build_vitals(root: Control) -> void:
 	r = _vital_row(v, "Water", Color(0.40, 0.70, 0.95))
 	_water_bar = r[0]
 	_water_val = r[1]
+	r = _vital_row(v, "Stamina", Color(0.95, 0.80, 0.30))
+	_stam_bar = r[0]
+	_stam_val = r[1]
 	r = _vital_row(v, "Load", UI.GREEN)
 	_load_bar = r[0]
 	_load_val = r[1]
@@ -247,7 +253,8 @@ func _build_vitals(root: Control) -> void:
 	_bleed_chip = UI.chip("BLEEDING", UI.RED)
 	_infect_chip = UI.chip("INFECTED", Color(0.75, 0.40, 0.90))
 	_fracture_chip = UI.chip("FRACTURE", Color(0.95, 0.55, 0.20))
-	for c in [_bleed_chip, _infect_chip, _fracture_chip]:
+	_stam_chip = UI.chip("WINDED", UI.YELLOW)
+	for c in [_stam_chip, _bleed_chip, _infect_chip, _fracture_chip]:
 		inj.add_child(c)
 
 
@@ -492,6 +499,14 @@ func _process(_delta: float) -> void:
 	_food_val.text = "%d%%" % int(Game.hunger)
 	_water_bar.value = Game.thirst
 	_water_val.text = "%d%%" % int(Game.thirst)
+	var sl := Game.stamina_level()
+	var scol: Color = [Color(0.95, 0.80, 0.30), UI.YELLOW, Color(0.95, 0.55, 0.20), UI.RED][sl]
+	_stam_bar.value = Game.stamina
+	UI.set_bar_color(_stam_bar, scol)
+	_stam_val.text = Game.STAMINA_NAMES[sl].to_lower() if sl > 0 else "%d%%" % int(Game.stamina)
+	_stam_chip.visible = sl > 0
+	if sl > 0:
+		UI.set_chip(_stam_chip, Game.STAMINA_NAMES[sl].to_upper(), scol)
 	var w := Game.carried_weight()
 	_load_bar.value = w / Game.carry_capacity() * 100.0
 	_load_val.text = "%.1f kg" % w
